@@ -54,6 +54,7 @@ def main() -> int:
     ap.add_argument("--admin-password", default="admin123")
     ap.add_argument("--teacher", default="teacher")
     ap.add_argument("--teacher-password", default="teacher123")
+    ap.add_argument("--club-password", default="club12345", help="password for the club-head accounts it creates")
     ap.add_argument("--no-batch", action="store_true")
     ap.add_argument("--by-certificate", action="store_true",
                     help="register events from the certificates alone (names read off them)")
@@ -71,11 +72,11 @@ def main() -> int:
     for club, evs in clubs.items():
         head = short_club_name(club) + ".head"
         if head not in users:
-            c.post("/api/users", headers=admin, json={"username": head, "password": "club12345",
+            c.post("/api/users", headers=admin, json={"username": head, "password": a.club_password,
                                                       "role": "club_head", "display_name": f"{club} head",
                                                       "club": club, "demo": True}).raise_for_status()
             users.add(head)
-        auth = login(c, head, "club12345")
+        auth = login(c, head, a.club_password)
         if a.by_certificate:
             files = [("files", (Path(s["file"]).name, (data / s["file"]).read_bytes())) for ev in evs
                      for s in ev["samples"]]
@@ -127,7 +128,7 @@ def main() -> int:
     print(f"\n\n{'risk':>4}  {'verdict':<13} {'file':<45} event")
     for res in b["results"]:
         print(f"{res['risk']:>4}  {res['verdict']:<13} {res['filename'][:45]:<45} {res['event_name'] or '-'}")
-    print(f"\nCounts: {b['counts']}\nOpen {a.url} and log in as teacher/teacher123 to see the evidence.")
+    print(f"\nCounts: {b['counts']}\nOpen {a.url} and log in as {a.teacher} / {a.teacher_password} to see the evidence.")
     return 0
 
 

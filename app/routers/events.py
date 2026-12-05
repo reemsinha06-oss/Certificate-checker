@@ -24,6 +24,8 @@ def _event(event_id: int) -> dict:
 def _can_manage(user: dict, ev: dict) -> None:
     if not services.can_manage(user, ev):
         raise HTTPException(403, "Only this club's heads (or an admin) can change this event")
+    if services.read_only(user, ev):
+        raise HTTPException(403, services.LOCKED_MSG)
 
 
 def _out(ev: dict) -> dict:

@@ -1,5 +1,6 @@
 # docker compose up --build   ->  http://localhost:8000   (API docs: /docs, project docs: /guide)
 # Settings come from a .env file next to this one (copy .env.example); defaults below otherwise.
+# On the internet, from this computer, for free:  ./scripts/go_live.sh  (adds the "tunnel" below)
 services:
   certiguard:
     build: .
@@ -21,9 +22,23 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ACCESS_CODE: ${ACCESS_CODE:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      PRIVACY_DEFAULT: ${PRIVACY_DEFAULT:-false}
     volumes:
       - certiguard-data:/data          # database, genuine samples, fingerprints, evidence images
       - ./demo_data:/demo_data:ro      # optional: demo certificates for scripts/seed_demo.py
+    restart: unless-stopped
+
+  # Public https:// address for this computer's CertiGuard, through a free Cloudflare
+  # "quick tunnel" (no account). Only started by scripts/go_live.sh (profile "public").
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: certiguard-tunnel
+    profiles: ["public"]
+    command: tunnel --no-autoupdate --url http://certiguard:8000
+    depends_on:
+      - certiguard
     restart: unless-stopped
 
 volumes:

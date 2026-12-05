@@ -27,6 +27,10 @@ class Settings:
     llm_base_url: str = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
     cors_origins: list[str] = field(default_factory=lambda: [
         o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()])
+    # --- running on the public internet (scripts/go_live.sh sets these) ---
+    access_code: str = os.getenv("ACCESS_CODE", "").strip()      # demo accounts only shown with ?code=...
+    demo_password: str = os.getenv("DEMO_PASSWORD", "").strip()  # replaces the documented demo passwords
+    privacy_default: bool = _bool("PRIVACY_DEFAULT", False)      # Privacy mode starts switched on
 
     @property
     def secret_key(self) -> bytes:

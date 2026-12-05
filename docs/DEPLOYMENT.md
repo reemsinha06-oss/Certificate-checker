@@ -4,6 +4,23 @@ CertiGuard is one Docker container: the API, the web console, the OCR engine and
 
 **Before hosting publicly:** set `SECRET_KEY` and `ADMIN_PASSWORD`, set `DEMO_USERS=false`, and make sure the site is served over HTTPS (every option below does this for you).
 
+## A public link from your own computer (free, 2 minutes)
+
+```bash
+./scripts/go_live.sh          # on a Mac you can also double-click "Go Live.command" in Finder
+```
+
+This is how the hackathon demo is hosted. The script:
+
+1. writes `.env.live` with **new passwords and an access code** (the passwords in this README must not work on a public site; `.env.live` is git-ignored),
+2. starts CertiGuard plus a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) container, which gives the computer a public `https://….trycloudflare.com` address (no account needed),
+3. loads the demo data if the app is empty and makes it **read-only for everyone but the admin**, so a visitor cannot delete the demo for the next person (they can still try deleting on their own batches and events),
+4. switches **Privacy mode on by default**, and prints the judges' link: `https://….trycloudflare.com/?code=…`. Only visitors who come through that link see the demo-account list; the plain address shows a normal login page.
+
+The link works while the computer is on, awake and online (the script keeps a Mac awake while its window is open). `./scripts/go_offline.sh` switches the link off; running `go_live.sh` again gives a new address. Big uploads are sent in parts of at most 25 files / 40 MB, so the tunnel's request limits are never hit.
+
+**Why not Vercel?** Vercel runs short-lived serverless functions. CertiGuard needs Tesseract OCR installed on the machine, a database and files that persist between requests (fingerprints, uploads, evidence images), and background threads that check a batch after the upload request has returned. None of that survives on a serverless platform, so it needs a host that runs a Docker container: your own computer (above), or a paid container host below for an always-on site.
+
 ## Local or on any server with Docker
 
 ```bash
@@ -22,12 +39,12 @@ certiguard.example.com {
 
 Backups: copy the `certiguard-data` volume (`docker run --rm -v certiguard-data:/d -v $PWD:/b alpine tar czf /b/backup.tgz /d`).
 
-## Render (free tier works for a demo)
+## Render
 
 1. Push this folder to a GitHub repository (the `demo_data/` folder is git-ignored. Keep it that way, it holds real students' certificates).
 2. Render → **New → Web Service** → connect the repo → Runtime **Docker**.
 3. Environment: `SECRET_KEY`, `ADMIN_PASSWORD`, `DEMO_USERS` (true for the demo).
-4. For data that survives restarts, add a **Disk** mounted at `/data` (paid plans). On the free plan the data resets when the service sleeps, so re-run the seed script before demoing.
+4. For data that survives restarts, add a **Disk** mounted at `/data` (paid plans). The free plan (0.1 CPU, 512 MB) is too small for the OCR and image checks, and it deletes all data whenever the service sleeps after 15 idle minutes, so use at least a 1 CPU / 2 GB plan.
 5. Render sets `$PORT`; the container already listens on it.
 
 ## Railway

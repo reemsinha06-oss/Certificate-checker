@@ -76,6 +76,9 @@ MIGRATIONS = [  # (table, column, definition) added to databases created by olde
     ("users", "demo_password", "TEXT"),
     ("batches", "next_position", "INTEGER DEFAULT 0"),
     ("events", "detected", "TEXT"),
+    ("events", "locked", "INTEGER DEFAULT 0"),     # demo data: read-only for everyone but the admin
+    ("batches", "locked", "INTEGER DEFAULT 0"),
+    ("results", "locked", "INTEGER DEFAULT 0"),
 ]
 
 

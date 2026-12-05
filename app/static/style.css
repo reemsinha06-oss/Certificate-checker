@@ -153,4 +153,31 @@ table.results td.rm { width: 36px; text-align: right; }
 .demo-scroll td { padding: .28rem .45rem; border-bottom: 1px solid #f0f1f5; font-size: .84rem; vertical-align: middle; }
 .demo-scroll tr.group td { background: #f5f6fb; color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; }
 .demo-scroll code { white-space: nowrap; }
-.login-card { width: min(560px, 100%); }
+.login-card { width: min(560px, 100%); min-width: 0; }
+
+/* read-only demo data */
+.chip.lock { background: #eef0fb; color: #3949ab; }
+.lock-note { font-size: .82rem; color: var(--muted); align-self: center; }
+.list .item .lock { font-size: .8rem; }
+
+/* phones */
+.login-wrap > * { min-width: 0; }
+.pw-inline { display: none; }
+.demo-scroll .who-col { overflow-wrap: anywhere; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 560px) {
+  .pw-col { display: none; }
+  .pw-inline { display: inline; }
+  .demo-scroll td { padding: .3rem .35rem; }
+  .login-card { padding: 1rem; }
+  .topbar { gap: .5rem; padding: .5rem .8rem; }
+  .topbar .right { margin-left: 0; flex-wrap: wrap; gap: .5rem; }
+  .who { display: none; }
+  main { padding: 0 .6rem; }
+  .card { padding: 1rem; }
+  table.results { min-width: 640px; }
+  .kv { grid-template-columns: 120px 1fr; }
+  .results-head { gap: .6rem; }
+  .batch-actions { margin-left: 0; }
+  .drop { padding: 1.1rem .8rem; }
+}

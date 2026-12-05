@@ -23,8 +23,14 @@ def _batch(batch_id: int, user: dict) -> dict:
     return b
 
 
+def _editable(b: dict, user: dict) -> dict:
+    if services.read_only(user, b):
+        raise HTTPException(403, services.LOCKED_MSG)
+    return b
+
+
 def _brief(r: dict) -> dict:
-    return {"id": r["id"], "position": r["position"], "filename": r["filename"],
+    return {"id": r["id"], "position": r["position"], "filename": r["filename"], "locked": bool(r.get("locked")),
             "student_name": r["student_name"], "student_usn": r["student_usn"], "event_id": r["event_id"],
             "event_name": r["event_name"], "verdict": r["verdict"], "risk": r["risk"], "summary": r["summary"],
             "evidence_url": f"/api/verify/results/{r['id']}/evidence.png" if r["verdict"] != "error" else None}
@@ -36,6 +42,7 @@ def _batch_out(b: dict) -> dict:
     for r in rows:
         counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
     return {**{k: b[k] for k in ("id", "label", "status", "total", "done", "created_at", "finished_at")},
+            "locked": bool(b.get("locked")),
             "counts": counts, "results": [_brief(r) for r in rows]}
 
 
@@ -82,7 +89,7 @@ async def add_files(batch_id: int, files: list[UploadFile] = File(..., descripti
                     user: dict = Depends(verifier)):
     """Late submissions: the new files are checked in the background and the whole
     batch is re-checked for duplicates once they are done."""
-    _batch(batch_id, user)
+    _editable(_batch(batch_id, user), user)
     payload, roster_map, warnings = await _read(files, roster)
     services.add_to_batch(batch_id, payload, roster_map)
     db.audit(user["username"], "add_to_batch", {"batch": batch_id, "files": len(payload)})
@@ -91,7 +98,7 @@ async def add_files(batch_id: int, files: list[UploadFile] = File(..., descripti
 
 @router.patch("/batches/{batch_id}", response_model=Batch, summary="Rename a batch")
 def rename_batch(batch_id: int, body: BatchPatch, user: dict = Depends(verifier)):
-    _batch(batch_id, user)
+    _editable(_batch(batch_id, user), user)
     db.run("UPDATE batches SET label=? WHERE id=?", (body.label or "").strip() or None, batch_id)
     return _batch_out(db.one("SELECT * FROM batches WHERE id=?", batch_id))
 
@@ -100,7 +107,7 @@ def rename_batch(batch_id: int, body: BatchPatch, user: dict = Depends(verifier)
                summary="Delete a batch and everything in it")
 def delete_batch(batch_id: int, user: dict = Depends(verifier)):
     """Removes the batch, its results, the uploaded files and the evidence images."""
-    _batch(batch_id, user)
+    _editable(_batch(batch_id, user), user)
     services.delete_batch(batch_id)
     db.audit(user["username"], "delete_batch", {"batch": batch_id})
     return Response(status_code=204)
@@ -113,7 +120,8 @@ def delete_result(result_id: int, user: dict = Depends(verifier)):
     r = db.one("SELECT * FROM results WHERE id=?", result_id)
     if not r:
         raise HTTPException(404, "No such result")
-    _batch(r["batch_id"], user)
+    _editable(_batch(r["batch_id"], user), user)
+    _editable(r, user)
     bid = services.delete_result(result_id)
     db.audit(user["username"], "delete_result", {"batch": bid, "file": r["filename"]})
     return _batch_out(db.one("SELECT * FROM batches WHERE id=?", bid))

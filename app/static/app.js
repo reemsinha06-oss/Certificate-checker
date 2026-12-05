@@ -12,9 +12,24 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 const state = { token: null, user: null, privacy: false, batch: null, filter: "all", poll: null, uploading: false };
-
 function store(k, v) { try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) { /* storage may be blocked */ } }
 function recall(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+const params = new URLSearchParams(location.search);
+if (params.get("code")) store("cg_code", params.get("code"));
+const accessCode = () => params.get("code") || recall("cg_code") || "";
+const readOnly = (x) => !!(x && x.locked) && !can("admin");
+const LOCK_TIP = "Part of the demo data, so it is read-only (only the admin can change it). Make your own to try editing and deleting.";
+function chunked(items, maxFiles, maxBytes = Infinity) {
+  const out = [];
+  let cur = [], size = 0;
+  items.forEach((it) => {
+    if (cur.length && (cur.length >= maxFiles || size + it.file.size > maxBytes)) { out.push(cur); cur = []; size = 0; }
+    cur.push(it); size += it.file.size;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+
 
 function errorText(body, fallback) {
   if (body && body.detail) return typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
@@ -66,15 +81,21 @@ $("#login-form").addEventListener("submit", async (e) => {
 
 async function loadDemoAccounts() {
   let list = [];
-  try { const res = await fetch("/api/auth/demo-accounts"); if (res.ok) list = await res.json(); } catch (e) { /* offline */ }
+  const code = accessCode();
+  try {
+    const res = await fetch(`/api/auth/demo-accounts${code ? `?code=${encodeURIComponent(code)}` : ""}`);
+    if (res.ok) list = await res.json();
+  } catch (e) { /* offline */ }
   $("#demo-accounts").hidden = !list.length;
   if (!list.length) return;
-  const row = (who, a) => `<tr><td>${who}</td><td><code>${esc(a.username)}</code></td><td><code>${esc(a.password)}</code></td>
+  const row = (who, a) => `<tr><td class="who-col">${who}</td>
+    <td><code>${esc(a.username)}</code><span class="pw-inline"> <code>${esc(a.password)}</code></span></td>
+    <td class="pw-col"><code>${esc(a.password)}</code></td>
     <td><button type="button" data-u="${esc(a.username)}" data-p="${esc(a.password)}">use</button></td></tr>`;
   const staff = list.filter((a) => a.role !== "club_head");
   const heads = list.filter((a) => a.role === "club_head");
   $("#demo-table").innerHTML = `<table>
-    <tr class="group"><td>Role</td><td>Username</td><td>Password</td><td></td></tr>
+    <tr class="group"><td>Role</td><td>Username<span class="pw-inline"> &amp; password</span></td><td class="pw-col">Password</td><td></td></tr>
     ${staff.map((a) => row(`<b>${ROLE[a.role] || esc(a.role)}</b>`, a)).join("")}
     ${heads.length ? `<tr class="group"><td colspan="4">Club heads &mdash; one per club</td></tr>
       ${heads.map((a) => row(esc(a.club || a.display_name || "Club head"), a)).join("")}` : ""}
@@ -219,23 +240,38 @@ $("#start").addEventListener("click", async () => {
   const files = batchPicker.files();
   if (!files.length) return;
   const target = $("#batch-target").value;
-  const fd = new FormData();
-  files.forEach(({ file, name }) => fd.append("files", file, name));
-  if ($("#roster").files[0]) fd.append("roster", $("#roster").files[0]);
-  if (!target && $("#batch-label").value.trim()) fd.append("label", $("#batch-label").value.trim());
+  const roster = $("#roster").files[0];
+  // several smaller uploads instead of one huge one: public proxies cap request size and time
+  const parts = chunked(files, 25, 40 * 1048576);
+  const total = files.reduce((s, f) => s + f.file.size, 0);
+  let sent = 0, bid = target ? +target : null;
+  const warnings = [];
   state.uploading = true; updateStart();
   $("#upload-msg").textContent = "";
   setProgress(0, `Uploading ${plural(files.length, "file")}…`);
   try {
-    const url = target ? `/api/verify/batches/${target}/files` : "/api/verify/batch";
-    const b = await upload(url, fd, (f) => setProgress(100 * f, f < 1 ? `Uploading ${Math.round(100 * f)}%` : "Unpacking…"));
+    for (const part of parts) {
+      const fd = new FormData();
+      part.forEach(({ file, name }) => fd.append("files", file, name));
+      if (roster) fd.append("roster", roster);
+      if (!bid && $("#batch-label").value.trim()) fd.append("label", $("#batch-label").value.trim());
+      const size = part.reduce((s, f) => s + f.file.size, 0);
+      const url = bid ? `/api/verify/batches/${bid}/files` : "/api/verify/batch";
+      const b = await upload(url, fd, (f) => {
+        const pct = total ? (100 * (sent + f * size)) / total : 100;
+        setProgress(pct, pct < 100 ? `Uploading ${Math.round(pct)}%` : "Unpacking…");
+      });
+      sent += size; bid = b.id;
+      warnings.push(...(b.warnings || []));
+    }
     batchPicker.clear(); $("#roster").value = ""; $("#batch-label").value = ""; $("#batch-target").value = "";
-    $("#upload-msg").textContent = b.warnings?.length ? `Note: ${b.warnings.join("; ")}` : "";
+    $("#upload-msg").textContent = warnings.length ? `Note: ${warnings.join("; ")}` : "";
     state.filter = "all";
-    watchBatch(b.id);
   } catch (err) {
-    $("#upload-msg").textContent = err.message; $("#progress").hidden = true;
+    $("#upload-msg").textContent = err.message + (bid ? " (the files uploaded before this were kept)" : "");
+    $("#progress").hidden = true;
   } finally { state.uploading = false; updateStart(); }
+  if (bid) watchBatch(bid);
 });
 
 async function loadBatches() {
@@ -244,15 +280,15 @@ async function loadBatches() {
   state.batches = list;
   $("#batches").innerHTML = list.length ? list.map((b) => `
     <div class="item${state.batch?.id === b.id ? " current" : ""}" data-batch="${b.id}">
-      <div><b>${esc(b.label || "Batch " + b.id)}</b><div class="muted small">${esc(b.created_at.replace("T", " ").slice(0, 16))} · ${plural(b.total, "file")}</div></div>
+      <div><b>${esc(b.label || "Batch " + b.id)}</b>${b.locked ? ` <span class="lock" title="${esc(LOCK_TIP)}">🔒</span>` : ""}<div class="muted small">${esc(b.created_at.replace("T", " ").slice(0, 16))} · ${plural(b.total, "file")}</div></div>
       <div class="small">${b.status !== "done" ? `${b.done}/${b.total}` :
         `${(b.counts.high_risk || 0) ? `<span class="chip high_risk">${b.counts.high_risk}</span> ` : ""}${(b.counts.review || 0) ? `<span class="chip review">${b.counts.review}</span>` : ""}`}</div>
     </div>`).join("") : '<p class="muted">No batches yet.</p>';
   $$("#batches [data-batch]").forEach((el) => el.addEventListener("click", () => { state.filter = "all"; watchBatch(+el.dataset.batch); }));
   const sel = $("#batch-target"), keep = sel.value;
-  sel.innerHTML = '<option value="">A new batch</option>' + list.map((b) =>
+  sel.innerHTML = '<option value="">A new batch</option>' + list.filter((b) => !readOnly(b)).map((b) =>
     `<option value="${b.id}">Add to “${esc(b.label || "Batch " + b.id)}” (${plural(b.total, "file")})</option>`).join("");
-  sel.value = list.some((b) => String(b.id) === keep) ? keep : "";
+  sel.value = list.some((b) => String(b.id) === keep && !readOnly(b)) ? keep : "";
   updateStart();
 }
 
@@ -279,6 +315,9 @@ function studentLabel(r) {
 function renderBatch(b) {
   $("#results-card").hidden = false;
   $("#results-title").textContent = `${b.label || "Batch " + b.id} — ${b.done}/${b.total} checked`;
+  const ro = readOnly(b);
+  ["#b-add", "#b-rename", "#b-delete"].forEach((sel) => { $(sel).hidden = ro; });
+  $("#batch-lock").hidden = !ro;
   $("#csv").href = withToken(`/api/verify/batches/${b.id}/report.csv`);
   const counts = b.counts || {};
   const order = ["all", "high_risk", "review", "consistent", "unregistered", "error"];
@@ -294,7 +333,7 @@ function renderBatch(b) {
       <td><b>${esc(studentLabel(r))}</b>${state.privacy ? "" : `<div class="file">${esc(r.filename)}</div>`}</td>
       <td>${esc(r.event_name || "—")}</td>
       <td class="why">${esc(state.privacy ? r.summary.replace(/ for [^(:]+?(?= \(|:)/, "") : r.summary)}</td>
-      <td class="rm"><button type="button" class="icon" data-rm="${r.id}" title="Remove this certificate from the batch">✕</button></td>
+      <td class="rm">${ro || readOnly(r) ? "" : `<button type="button" class="icon" data-rm="${r.id}" title="Remove this certificate from the batch">✕</button>`}</td>
     </tr>`).join("") || `<tr><td colspan="6" class="muted">${b.total ? "Nothing here yet." : "This batch is empty - add certificates to it."}</td></tr>`;
   $$("#results tr[data-r]").forEach((el) => el.addEventListener("click", () => openResult(+el.dataset.r)));
   $$("#results [data-rm]").forEach((btn) => btn.addEventListener("click", async (e) => {
@@ -400,15 +439,29 @@ function prettyDate(d) {
 $("#ev-register").addEventListener("click", async () => {
   const files = eventPicker.files();
   if (!files.length) return;
-  const fd = new FormData();
-  files.forEach(({ file, name }) => fd.append("files", file, name));
-  if (can("admin") && $("#ev-club").value.trim()) fd.append("club", $("#ev-club").value.trim());
   $("#ev-register").disabled = true; $("#ev-report").innerHTML = "";
   $("#ev-msg").textContent = "Uploading…";
+  // a few certificates per request, so a slow connection or proxy never times out
+  const r = { files: [], warnings: [] };
+  const parts = chunked(files, 4);
   try {
-    const r = await upload("/api/events/from-certificates", fd, (f) => {
-      $("#ev-msg").textContent = f < 1 ? `Uploading ${Math.round(100 * f)}%…` : "Reading the event name off each certificate and learning its design… (a few seconds per certificate)";
-    });
+    for (let i = 0; i < parts.length; i++) {
+      const fd = new FormData();
+      parts[i].forEach(({ file, name }) => fd.append("files", file, name));
+      if (can("admin") && $("#ev-club").value.trim()) fd.append("club", $("#ev-club").value.trim());
+      const from = i * 4 + 1, to = Math.min(files.length, (i + 1) * 4);
+      const label = files.length > 4 ? ` ${from}–${to} of ${files.length}` : "";
+      try {
+        const out = await upload("/api/events/from-certificates", fd, (f) => {
+          $("#ev-msg").textContent = f < 1 ? `Uploading certificates${label}… ${Math.round(100 * f)}%`
+            : `Reading the event name off certificates${label} and learning each design…`;
+        });
+        r.files.push(...out.files); r.warnings.push(...out.warnings);
+      } catch (err) {
+        if (/log in/i.test(err.message)) throw err;
+        r.warnings.push(err.message);
+      }
+    }
     eventPicker.clear(); $("#ev-msg").textContent = "";
     $("#ev-report").innerHTML = r.files.map((f) => {
       const [icon, what] = ACTION[f.action] || ["•", f.action];
@@ -430,10 +483,11 @@ async function loadEvents() {
   const mine = (ev) => can("admin") || (can("club_head") && (state.user.club || "").toLowerCase() === ev.club.toLowerCase());
   $("#events").innerHTML = list.map((ev) => {
     const s = ev.summary || {};
+    const editable = mine(ev) && !readOnly(ev);
     return `<div class="card event" data-ev="${ev.id}">
       ${ev.status === "ready" ? `<img loading="lazy" alt="Learned design" src="${withToken(`/api/events/${ev.id}/preview.png${state.privacy ? "?private=1" : ""}`)}">` : `<img alt="">`}
       <div class="body">
-        <h3>${esc(ev.name)} <span class="chip ${ev.status}">${ev.status === "ready" ? "ready" : "needs samples"}</span></h3>
+        <h3>${esc(ev.name)} <span class="chip ${ev.status}">${ev.status === "ready" ? "ready" : "needs samples"}</span>${ev.locked ? ` <span class="chip lock" title="${esc(LOCK_TIP)}">🔒 demo</span>` : ""}</h3>
         <div class="meta">${esc(ev.club)}${ev.event_date ? " · " + esc(prettyDate(ev.event_date)) : ""}${ev.detected ? ' · <span title="Read off the first certificate uploaded">name read from the certificate</span>' : ""}</div>
         <form class="edit" hidden>
           <label>Event name <input name="name" required minlength="2" value="${esc(ev.name)}"></label>
@@ -448,10 +502,10 @@ async function loadEvents() {
           ${ev.status === "ready" ? `<button data-act="integrity">Verify lock</button>
           <a class="button" target="_blank" href="${withToken(`/api/events/${ev.id}/qr.png`)}">QR code</a>
           <a class="button" target="_blank" href="${withToken(`/api/events/${ev.id}/fingerprint`)}">Fingerprint JSON</a>` : ""}
-          ${mine(ev) ? `<button data-act="edit">Edit</button><button class="danger" data-act="delete">Delete</button>` : ""}
+          ${editable ? `<button data-act="edit">Edit</button><button class="danger" data-act="delete">Delete</button>` : ""}
         </div>
         <div class="integrity small"></div>
-        ${mine(ev) ? `<div class="upload">
+        ${editable ? `<div class="upload">
           <label>Add more genuine certificates <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.zip" data-up></label>
           <button data-act="upload">Upload &amp; learn</button> <span class="small muted" data-msg></span>
         </div>` : ""}
@@ -518,6 +572,10 @@ async function loadUsers() {
 /* ------------------------------------------------------------ start */
 (async () => {
   loadDemoAccounts();
+  try {  // a public site can ask for Privacy mode to start switched on
+    const h = await (await fetch("/api/health")).json();
+    if (h.privacy_default) { $("#privacy").checked = true; state.privacy = true; document.body.classList.add("privacy"); }
+  } catch (e) { /* offline */ }
   const t = recall("cg_token");
   if (!t) return;
   state.token = t;
