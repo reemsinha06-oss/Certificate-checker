@@ -1,4 +1,6 @@
 .env
+.env.live
+LIVE-LINK.txt
 data/
 demo_data/
 __pycache__/

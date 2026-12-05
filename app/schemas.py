@@ -70,6 +70,7 @@ class Event(BaseModel):
     samples: list[Sample] = []
     detected: dict | None = Field(None, description="What was read off the certificate when the event was "
                                                     "registered from one (name, date, organiser).")
+    locked: bool = Field(False, description="Demo data: read-only for everyone except the admin.")
     warnings: list[str] = []
 
 
@@ -119,6 +120,7 @@ class ResultBrief(BaseModel):
     risk: int
     summary: str
     evidence_url: str | None = None
+    locked: bool = False
 
 
 class Batch(BaseModel):
@@ -131,6 +133,7 @@ class Batch(BaseModel):
     finished_at: str | None = None
     counts: dict[str, int] = {}
     results: list[ResultBrief] = []
+    locked: bool = Field(False, description="Demo data: read-only for everyone except the admin.")
     warnings: list[str] = []
 
 

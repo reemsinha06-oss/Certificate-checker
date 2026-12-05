@@ -86,6 +86,30 @@ def expand_uploads(files: list[tuple[str, bytes]]) -> tuple[list[tuple[str, byte
     return out, warnings
 
 
+LOCKED_MSG = ("This is part of the demo data, so it is read-only (only the admin can change it). "
+              "Make your own to try this: register a new event or start a new batch.")
+
+
+def read_only(user: dict, row: dict | None) -> bool:
+    """Demo data that was locked (scripts/go_live.sh) stays as it is for everyone but the admin."""
+    return bool(row and row.get("locked")) and user["role"] != "admin"
+
+
+def lock_demo_data() -> dict:
+    """Make everything that exists now read-only for non-admins, so visitors of the
+    public site cannot delete the demo for the next person."""
+    out = {}
+    with db.tx() as c:
+        for table in ("events", "batches", "results"):
+            out[table] = c.execute(f"UPDATE {table} SET locked=1 WHERE locked IS NULL OR locked=0").rowcount
+    return out
+
+
+def unlock_demo_data() -> None:
+    for table in ("events", "batches", "results"):
+        db.run(f"UPDATE {table} SET locked=0")
+
+
 # ---------------------------------------------------------------- events
 def load_all_events() -> int:
     n = 0
@@ -228,6 +252,11 @@ def register_from_certificates(files: list[tuple[str, bytes]], user: dict, club:
                     target, how = ev, "an event with this name is already registered"
                     break
         sha = hashlib.sha256(data).hexdigest()
+        if target is not None and read_only(user, target) and can_manage(user, target):
+            report.append({"file": name, "event_id": target["id"], "event_name": target["name"],
+                           "action": "already", "how": "this event is already registered (demo data, so it "
+                           "was left unchanged)", "detected": info})
+            continue
         if target is not None and db.one("SELECT id FROM samples WHERE event_id=? AND sha256=?", target["id"], sha):
             report.append({"file": name, "event_id": target["id"], "event_name": target["name"],
                            "action": "already", "how": "this exact file is already one of its samples",

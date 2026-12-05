@@ -88,6 +88,7 @@
           <h2 id="results-title">Results</h2>
           <div class="filters" id="filters"></div>
           <div class="batch-actions">
+            <span id="batch-lock" class="lock-note" hidden title="Only the admin can change the demo data">🔒 Demo batch, read-only &mdash; start a new batch to try adding and removing certificates</span>
             <button id="b-add" type="button">+ Add certificates</button>
             <button id="b-rename" type="button">Rename</button>
             <a id="csv" class="button ghost" href="#">Report (CSV)</a>
@@ -101,10 +102,12 @@
           <span class="chip unregistered">Event not registered</span>
           <span class="muted small">A flag is evidence to review, not proof. Click a row for details.</span>
         </div>
-        <table class="results">
-          <thead><tr><th>Risk</th><th>Verdict</th><th>Student</th><th>Event</th><th>Why</th><th></th></tr></thead>
-          <tbody id="results"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="results">
+            <thead><tr><th>Risk</th><th>Verdict</th><th>Student</th><th>Event</th><th>Why</th><th></th></tr></thead>
+            <tbody id="results"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 

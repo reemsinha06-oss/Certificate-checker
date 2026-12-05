@@ -55,6 +55,8 @@ def test_event_name_is_read_off_the_certificate():
     assert eventinfo.find_name(t2)[0] == "Tech Quest"
     assert eventinfo.find_organiser(t2) == "Protocol"
     assert eventinfo.find_date('held on 4", 5" and 6" November 2026') == "2026-11-04"
+    t3 = "For participating in ACME LEARNING PVT. LTD.'s Qcode Workshop: Simple AI conducted on 9 October 2026"
+    assert eventinfo.find_name(t3)[0] == "Qcode Workshop: Simple AI"
     assert services.same_event_name("KernelX", "KernelX - Sensors Week 2026")
     assert not services.same_event_name("Tech Quest", "Brain Breaker")
 

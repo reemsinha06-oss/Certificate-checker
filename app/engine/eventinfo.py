@@ -44,6 +44,7 @@ STOP = re.compile(
     re.I)
 ORGANISER = re.compile(r"organi[sz]ed\s+by\s+(?:the\s+)?(.{3,70}?)(?=\s+(?:in\s+collaboration|in\s+association|"
                        r"on\s+|at\s+|held|conducted|from\s|as\s+part)|[,.;]|$)", re.I)
+POSSESSIVE = re.compile(r"[^'\u2019]{2,60}?['\u2019]s\s+(?=[A-Za-z0-9\"\u201c])")
 QUOTED = re.compile(r"[\"“‘']\s*([^\"”’']{2,60}?)\s*[\"”’']")
 
 ACRONYMS = {"BMSCE", "BMS", "IEEE", "EMBS", "ACM", "CSE", "AIML", "ISE", "ECE", "EEE", "VTU", "AI", "ML",
@@ -115,6 +116,10 @@ def find_name(text: str, recipient: str | None = None) -> tuple[str | None, floa
     best: tuple[str | None, float] = (None, 0.0)
     for m in TRIGGER.finditer(t):
         tail = t[m.end():m.end() + 160]
+        # "...participating in ACME LEARNING PVT. LTD.'s Qcode Workshop conducted on..." -> the part after 's
+        poss = POSSESSIVE.match(tail)
+        if poss:
+            tail = tail[poss.end():]
         q = QUOTED.match(tail) or QUOTED.search(tail[:90])
         if q and q.start() < 20:
             name, score = q.group(1), 0.95

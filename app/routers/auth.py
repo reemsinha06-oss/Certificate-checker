@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Query, APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 
 from .. import db
@@ -36,7 +36,9 @@ def me(user: dict = Depends(current_user)):
 
 
 @router.get("/demo-accounts", summary="Demo accounts shown on the login page")
-def list_demo_accounts():
+def list_demo_accounts(code: str | None = Query(None, description="The access code from the judges' link "
+                                                                     "(needed when the site is public)")):
     """Only while `DEMO_USERS=true`: the teacher/HOD/proctor/admin demo logins and one
-    club-head login per club, with their demo passwords. Returns `[]` in production."""
-    return demo_accounts()
+    club-head login per club, with their demo passwords. Returns `[]` in production,
+    and on a public site (`ACCESS_CODE` set) unless the right `code` is given."""
+    return demo_accounts(code)

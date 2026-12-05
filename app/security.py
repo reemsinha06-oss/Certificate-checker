@@ -106,25 +106,39 @@ def short_club_name(club: str) -> str:
 
 
 def ensure_admin_and_demo_users() -> None:
-    """Create the admin, and in demo mode the demo accounts that the login page lists."""
-    if not db.one("SELECT id FROM users WHERE username=?", settings.admin_username):
+    """Create the admin, and in demo mode the demo accounts that the login page lists.
+
+    ADMIN_PASSWORD and DEMO_PASSWORD are the source of truth: changing them and
+    restarting changes the passwords (used when the site goes on the internet, where
+    the passwords documented in the README must not work)."""
+    admin = db.one("SELECT * FROM users WHERE username=?", settings.admin_username)
+    if not admin:
         db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at) VALUES (?,?,?,?,?,?)",
                settings.admin_username, hash_password(settings.admin_password), "admin", "Administrator",
                None, db.now())
+    elif not check_password(settings.admin_password, admin["password_hash"]):
+        db.run("UPDATE users SET password_hash=? WHERE id=?", hash_password(settings.admin_password), admin["id"])
     if not settings.demo_users:
         db.run("UPDATE users SET demo=0, demo_password=NULL")
         return
-    if settings.admin_password == "admin123":  # only advertise the admin while it has the documented default
-        db.run("UPDATE users SET demo=1, demo_password=? WHERE username=?", "admin123", settings.admin_username)
+    # only advertise the admin while it has the documented default password
+    db.run("UPDATE users SET demo=?, demo_password=? WHERE username=?",
+           int(settings.admin_password == "admin123"),
+           "admin123" if settings.admin_password == "admin123" else None, settings.admin_username)
+    custom = settings.demo_password
     demo = [("teacher", "teacher123", "teacher", "Class teacher"),
             ("hod", "hod123", "hod", "Head of Department"),
             ("proctor", "proctor123", "proctor", "Proctor")]
     for username, pw, role, name in demo:
-        if not db.one("SELECT id FROM users WHERE username=?", username):
+        pw = custom or pw
+        u = db.one("SELECT * FROM users WHERE username=?", username)
+        if not u:
             db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at,demo,demo_password) "
                    "VALUES (?,?,?,?,?,?,1,?)", username, hash_password(pw), role, name, None, db.now(), pw)
-        else:
-            db.run("UPDATE users SET demo=1, demo_password=? WHERE username=? AND demo=0", pw, username)
+        elif custom and u["demo"]:
+            _set_demo_password(u, custom)
+        elif not u["demo"] and check_password(pw, u["password_hash"]):
+            db.run("UPDATE users SET demo=1, demo_password=? WHERE id=?", pw, u["id"])
     # Older versions shipped a generic 'clubhead' demo account: remove it while it still has its default password.
     legacy = db.one("SELECT * FROM users WHERE username='clubhead' AND role='club_head'")
     if legacy and check_password("club123", legacy["password_hash"]):
@@ -137,11 +151,22 @@ def ensure_admin_and_demo_users() -> None:
         if db.one("SELECT id FROM users WHERE username=?", new):
             new = u["username"].rstrip(".")
         db.run("UPDATE users SET username=?, demo=1, demo_password=? WHERE id=?", new, DEMO_CLUB_PASSWORD, u["id"])
+    if custom:  # every demo club head gets the custom password too
+        for u in db.all_("SELECT * FROM users WHERE role='club_head' AND demo=1"):
+            _set_demo_password(u, custom)
 
 
-def demo_accounts() -> list[dict]:
-    """Accounts shown on the login page (demo mode only)."""
+def _set_demo_password(u: dict, pw: str) -> None:
+    if u["demo_password"] != pw or not check_password(pw, u["password_hash"]):
+        db.run("UPDATE users SET password_hash=?, demo_password=? WHERE id=?", hash_password(pw), pw, u["id"])
+
+
+def demo_accounts(code: str | None = None) -> list[dict]:
+    """Accounts shown on the login page (demo mode only). When ACCESS_CODE is set (site
+    on the internet), only visitors who came through the link with ?code=... see them."""
     if not settings.demo_users:
+        return []
+    if settings.access_code and not hmac.compare_digest((code or "").strip(), settings.access_code):
         return []
     order = {"teacher": 0, "hod": 1, "proctor": 2, "admin": 3, "club_head": 4}
     rows = db.all_("SELECT username, role, display_name, club, demo_password FROM users "
