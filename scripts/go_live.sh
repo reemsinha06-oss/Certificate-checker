@@ -38,7 +38,7 @@ fi
 
 LIVE=.env.live
 if [ ! -f "$LIVE" ]; then
-  rand() { LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
+  rand() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n' | cut -c "1-$1"; }
   {
     echo "# Made by scripts/go_live.sh. Keep it private: it holds the live passwords."
     echo "ACCESS_CODE=$(rand 8)"
@@ -62,8 +62,13 @@ for _ in $(seq 1 90); do
   printf "."; sleep 2
 done
 echo
+if ! curl -fsS http://localhost:8000/api/health >/dev/null 2>&1; then
+  echo "CertiGuard did not start. Its log:"
+  docker compose logs --tail 40 certiguard || true
+  exit 1
+fi
 
-EVENTS=$(curl -fsS http://localhost:8000/api/health | sed -n 's/.*"events_loaded": *\([0-9]*\).*/\1/p')
+EVENTS=$(curl -fsS http://localhost:8000/api/health | sed -n 's/.*"events_loaded": *\([0-9]*\).*/\1/p' || true)
 if [ "${EVENTS:-0}" = "0" ] && [ -f demo_data/events.json ]; then
   echo "No events yet: loading the demo data (a few minutes)..."
   docker compose exec -T certiguard python scripts/seed_demo.py --url http://localhost:8000 --data /demo_data \
