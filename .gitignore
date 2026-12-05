@@ -1,0 +1,10 @@
+.env
+data/
+demo_data/
+__pycache__/
+*.pyc
+.pytest_cache/
+# never commit real certificates or local environments
+*.zip
+.venv/
+.DS_Store
