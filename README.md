@@ -86,7 +86,7 @@ Open **http://localhost:8000**.
 ### Public link for others (free)
 
 ```bash
-./scripts/go_live.sh
+./scripts/go_live.sh          # Mac: or double-click "Go Live.command"
 ```
 
 Runs the app on your computer and gives it a public `https://` address through a Cloudflare tunnel, with new passwords, read-only demo data and Privacy mode on. It prints a link for judges that lists the demo accounts. Details and the always-on alternatives: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

@@ -23,7 +23,9 @@ COPY scripts ./scripts
 COPY tests ./tests
 COPY README.md ./
 
-RUN useradd --create-home --uid 1000 certiguard \
+# files keep the host's permissions when copied; make sure the app user can read them
+RUN chmod -R a+rX /app \
+ && useradd --create-home --uid 1000 certiguard \
  && mkdir -p /data && chown certiguard:certiguard /data
 USER certiguard
 VOLUME ["/data"]

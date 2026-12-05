@@ -7,7 +7,7 @@ CertiGuard is one Docker container: the API, the web console, the OCR engine and
 ## A public link from your own computer (free, 2 minutes)
 
 ```bash
-./scripts/go_live.sh
+./scripts/go_live.sh          # on a Mac you can also double-click "Go Live.command" in Finder
 ```
 
 This is how the hackathon demo is hosted. The script:

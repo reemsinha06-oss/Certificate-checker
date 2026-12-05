@@ -17,10 +17,23 @@
 # link off:  ./scripts/go_offline.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Docker Desktop puts its command in one of these, depending on how it was installed
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin"
 
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker is not running. Open Docker Desktop, wait until it says 'Engine running', then run this again."
-  exit 1
+  if [ "$(uname)" = "Darwin" ] && [ -d /Applications/Docker.app ]; then
+    printf "Starting Docker Desktop"
+    open -a Docker
+    for _ in $(seq 1 90); do
+      docker info >/dev/null 2>&1 && break
+      printf "."; sleep 2
+    done
+    echo
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "Docker is not running. Open Docker Desktop, wait until it says 'Engine running', then run this again."
+    exit 1
+  fi
 fi
 
 LIVE=.env.live
