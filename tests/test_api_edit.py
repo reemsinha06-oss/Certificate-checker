@@ -57,6 +57,13 @@ def test_event_name_is_read_off_the_certificate():
     assert eventinfo.find_date('held on 4", 5" and 6" November 2026') == "2026-11-04"
     t3 = "For participating in ACME LEARNING PVT. LTD.'s Qcode Workshop: Simple AI conducted on 9 October 2026"
     assert eventinfo.find_name(t3)[0] == "Qcode Workshop: Simple AI"
+    # a question paper is not a certificate, and its sentence fragments are not event names
+    paper = ("Module 2 practice questions for the s on Your Syllabus, Tell me and I forget, teach me and I "
+             "remember. Answer any five. Derive the expression for the power in a three phase circuit and "
+             "explain the working of a single phase transformer with a neat diagram and phasor diagram.")
+    assert eventinfo.find_name(paper)[1] < 0.3
+    assert not eventinfo.looks_like_certificate(paper)
+    assert eventinfo.looks_like_certificate(t3) and eventinfo.looks_like_certificate("")
     assert services.same_event_name("KernelX", "KernelX - Sensors Week 2026")
     assert not services.same_event_name("Tech Quest", "Brain Breaker")
 
