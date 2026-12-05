@@ -84,6 +84,33 @@ def _clean_org(org: str) -> str:
     return re.sub(r"^the\s+", "", org, flags=re.I)
 
 
+FILLER = {"a", "an", "and", "the", "of", "in", "on", "for", "with", "to", "by", "at", "or", "me", "i", "you",
+          "your", "we", "our", "us", "is", "are", "was", "it", "this", "that", "be", "will", "as", "from"}
+CERT_WORDS = re.compile(r"certif|award|present|appreciat|participat|achiev|complet|recogni|honou?r|"
+                        r"excellence|merit|volunteer|attend|winner|felicitat", re.I)
+
+
+def _plausibility(name: str, words: list[str]) -> float:
+    """How much a captured phrase looks like an event name rather than a sentence fragment:
+    'Tech Quest' 1.0; 's on Your Syllabus, Tell me and I' (OCR of a non-certificate) 0.2."""
+    score = 1.0
+    if name[0].islower() or (len(words[0]) == 1 and words[0].isalpha() and words[0] not in "AI"):
+        score -= 0.5                                   # starts mid-word or with a stray letter
+    filler = sum(w.lower() in FILLER for w in words)
+    if len(words) >= 4 and filler / len(words) > 0.4:
+        score -= 0.4                                   # reads like a sentence
+    if "," in name and len(words) > 4:
+        score -= 0.2
+    return max(score, 0.0)
+
+
+def looks_like_certificate(text: str) -> bool:
+    """False for documents with plenty of readable text but none of the words certificates use
+    (question papers, notes...). Short or unreadable text gets the benefit of the doubt."""
+    t = norm_text(text)
+    return len(re.findall(r"[A-Za-z]{3,}", t)) < 25 or bool(CERT_WORDS.search(t))
+
+
 def find_date(text: str) -> str | None:
     t = norm_text(text)
     for rx, order in ((DATE_DMY, "dmy"), (DATE_MDY, "mdy")):
@@ -135,6 +162,7 @@ def find_name(text: str, recipient: str | None = None) -> tuple[str | None, floa
             continue
         if all(w.lower() in GENERIC for w in words):
             score = 0.35
+        score = min(score, _plausibility(name, words))
         if score > best[1]:
             best = (name, score)
     if best[0] is None:
@@ -180,6 +208,8 @@ def extract(doc: Document, recipient: str | None = None, settings=None) -> dict:
         llm["date"] = llm.get("date") or find_date(text)
         return llm
     name, conf = find_name(text, recipient)
+    if name and conf < 0.3:
+        name, conf = None, 0.0                         # better "please name it" than a wrong name
     organiser = find_organiser(text)
     if name and conf < 0.5 and organiser:  # 'the club orientation event' -> 'INKSANITY Club Orientation Event'
         name = f"{organiser} {name}"

@@ -129,16 +129,20 @@ def ensure_admin_and_demo_users() -> None:
     demo = [("teacher", "teacher123", "teacher", "Class teacher"),
             ("hod", "hod123", "hod", "Head of Department"),
             ("proctor", "proctor123", "proctor", "Proctor")]
-    for username, pw, role, name in demo:
-        pw = custom or pw
+    for username, default, role, name in demo:
+        pw = custom or default
         u = db.one("SELECT * FROM users WHERE username=?", username)
         if not u:
             db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at,demo,demo_password) "
                    "VALUES (?,?,?,?,?,?,1,?)", username, hash_password(pw), role, name, None, db.now(), pw)
-        elif custom and u["demo"]:
-            _set_demo_password(u, custom)
-        elif not u["demo"] and check_password(pw, u["password_hash"]):
-            db.run("UPDATE users SET demo=1, demo_password=? WHERE id=?", pw, u["id"])
+            continue
+        if not u["demo"]:
+            # made by a version without the demo flag: it is a demo account while it has a demo password
+            if not (check_password(default, u["password_hash"]) or check_password(pw, u["password_hash"])):
+                continue  # someone gave it a real password: leave it alone
+            db.run("UPDATE users SET demo=1 WHERE id=?", u["id"])
+            u = db.one("SELECT * FROM users WHERE id=?", u["id"])
+        _set_demo_password(u, pw)
     # Older versions shipped a generic 'clubhead' demo account: remove it while it still has its default password.
     legacy = db.one("SELECT * FROM users WHERE username='clubhead' AND role='club_head'")
     if legacy and check_password("club123", legacy["password_hash"]):
@@ -157,7 +161,7 @@ def ensure_admin_and_demo_users() -> None:
 
 
 def _set_demo_password(u: dict, pw: str) -> None:
-    if u["demo_password"] != pw or not check_password(pw, u["password_hash"]):
+    if u["demo_password"] != pw or not check_password(pw, u["password_hash"]):  # only write when it changes
         db.run("UPDATE users SET password_hash=?, demo_password=? WHERE id=?", hash_password(pw), pw, u["id"])
 
 

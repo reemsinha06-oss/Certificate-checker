@@ -234,6 +234,10 @@ def register_from_certificates(files: list[tuple[str, bytes]], user: dict, club:
         except (ValueError, UnsupportedFile) as exc:
             warnings.append(str(exc))
             continue
+        if not eventinfo.looks_like_certificate(doc.text):
+            warnings.append(f"{name}: this does not look like a certificate (none of the usual wording, such as "
+                            "'certificate', 'awarded' or 'participation'), so no event was registered from it")
+            continue
         info = eventinfo.extract(doc, name_from_filename(name), settings)
         info["file"] = name
         rec = _recipient(name, doc)

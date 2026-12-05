@@ -62,6 +62,37 @@ def test_live_passwords_replace_the_documented_ones(client, monkeypatch):
     assert client.get("/api/health").json()["privacy_default"] is False
 
 
+def test_demo_accounts_from_an_old_database_get_the_live_password(client, monkeypatch):
+    # version 1.0 had no demo flag: its teacher/hod/proctor have demo=0 and the documented passwords
+    db.run("UPDATE users SET demo=0, demo_password=NULL WHERE username IN ('teacher','hod','proctor')")
+    monkeypatch.setattr(settings, "demo_password", "demo-live2")
+    security.ensure_admin_and_demo_users()
+    for u in ("teacher", "hod", "proctor"):
+        assert login(client, u, DEFAULTS[u]).status_code == 401
+        assert login(client, u, "demo-live2").status_code == 200
+    assert {"teacher", "hod", "proctor"} <= {a["username"] for a in client.get("/api/auth/demo-accounts").json()}
+    # an account someone gave a real password is left alone
+    db.run("UPDATE users SET demo=0, demo_password=NULL, password_hash=? WHERE username='proctor'",
+           security.hash_password("my-own-secret"))
+    security.ensure_admin_and_demo_users()
+    assert login(client, "proctor", "my-own-secret").status_code == 200
+    assert "proctor" not in {a["username"] for a in client.get("/api/auth/demo-accounts").json()}
+    db.run("UPDATE users SET demo=1 WHERE username='proctor'")
+
+
+def test_non_certificates_do_not_become_events(client):
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_textbox(pymupdf.Rect(50, 50, 550, 800), "ESC practice questions. Module 2. " + " ".join(
+        ["Derive the expression for power in a three phase circuit and explain the transformer."] * 6),
+        fontsize=11)
+    admin = auth(client, "admin", "admin123")
+    r = client.post("/api/events/from-certificates", headers=admin, data={"club": "Test Club"},
+                    files=[("files", ("questions.pdf", doc.tobytes(), PDF))])
+    assert r.status_code == 422 and "does not look like a certificate" in r.json()["detail"], r.text
+
+
 def test_demo_data_is_read_only_except_for_the_admin(client):
     admin = auth(client, "admin", "admin123")
     r = client.post("/api/users", headers=admin, json={"username": "quiz.head", "password": "club12345",
