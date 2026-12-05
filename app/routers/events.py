@@ -3,10 +3,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from .. import db, services
 from ..engine import qrcodes
-from ..schemas import Event, EventIn, Integrity
+from ..schemas import Event, EventIn, EventPatch, Integrity, Registration
 from ..security import current_user, require
 
 router = APIRouter(prefix="/api/events", tags=["2. Events & genuine samples (club heads)"])
@@ -21,15 +22,14 @@ def _event(event_id: int) -> dict:
 
 
 def _can_manage(user: dict, ev: dict) -> None:
-    if user["role"] == "admin":
-        return
-    if user["role"] != "club_head" or (user["club"] or "").strip().lower() != ev["club"].strip().lower():
+    if not services.can_manage(user, ev):
         raise HTTPException(403, "Only this club's heads (or an admin) can change this event")
 
 
 def _out(ev: dict) -> dict:
     ev = dict(ev)
     ev["summary"] = json.loads(ev["summary"]) if ev.get("summary") else None
+    ev["detected"] = json.loads(ev["detected"]) if ev.get("detected") else None
     ev["samples"] = db.all_("SELECT id, filename, sha256, recipient_name, created_at FROM samples "
                             "WHERE event_id=? ORDER BY id", ev["id"])
     return ev
@@ -41,10 +41,41 @@ def list_events(user: dict = Depends(current_user)):
     return [_out(e) for e in rows]
 
 
-@router.post("", response_model=Event, status_code=201, summary="Register an event")
+@router.post("/from-certificates", response_model=Registration, status_code=201,
+             summary="Register events just by uploading genuine certificates")
+async def register_from_certificates(
+        files: list[UploadFile] = File(..., description="One or more genuine certificates (PDF/JPG/PNG, or a "
+                                                        ".zip). Different events can be mixed."),
+        club: str | None = Form(None, description="Admins only: which club these events belong to."),
+        user: dict = Depends(club_or_admin)):
+    """The easy way for club heads: **no event name to type**. Attach a genuine
+    certificate and the app
+
+    1. checks whether it belongs to an event that is already registered (same design and
+       wording) - then it simply becomes one more genuine sample of that event;
+    2. otherwise reads the **event name, date and organiser off the certificate**
+       ('...for participating in TECH QUEST organized by...') and registers a new event
+       for the club head's club;
+    3. learns the fingerprint straight away.
+
+    Certificates of several events can be uploaded together; they are grouped by
+    event. A wrongly read name can be fixed afterwards with `PATCH /api/events/{id}`."""
+    club_name = (club if user["role"] == "admin" and club else user["club"]) or ""
+    if not club_name.strip():
+        raise HTTPException(422, "Which club are these events for?")
+    payload = [(f.filename or f"upload{i}", await f.read()) for i, f in enumerate(files)]
+    out = await run_in_threadpool(services.register_from_certificates, payload, user, club_name)
+    if not out["files"]:
+        raise HTTPException(422, "Nothing could be registered. " + " ".join(out["warnings"]))
+    return {"events": [_out(_event(eid)) for eid in out["events"]], "files": out["files"],
+            "warnings": out["warnings"]}
+
+
+@router.post("", response_model=Event, status_code=201, summary="Register an event by name")
 def create_event(body: EventIn, user: dict = Depends(club_or_admin)):
-    """A club head registers each event once. Club heads can only register events for
-    their own club; the club is taken from their account."""
+    """Register an event by typing its name (the app's UI uses `/from-certificates`
+    instead, which reads the name off a certificate). Club heads can only register
+    events for their own club; the club is taken from their account."""
     club = body.club if user["role"] == "admin" and body.club else user["club"]
     if not club:
         raise HTTPException(422, "Which club is this event for?")
@@ -57,6 +88,17 @@ def create_event(body: EventIn, user: dict = Depends(club_or_admin)):
 
 @router.get("/{event_id}", response_model=Event, summary="One event, with its samples")
 def get_event(event_id: int, user: dict = Depends(current_user)):
+    return _out(_event(event_id))
+
+
+@router.patch("/{event_id}", response_model=Event, summary="Rename an event or fix its date")
+def update_event(event_id: int, body: EventPatch, user: dict = Depends(club_or_admin)):
+    """For when the name read off the certificate is not quite right. The hash lock is
+    re-sealed with the new name."""
+    ev = _event(event_id)
+    _can_manage(user, ev)
+    services.rename_event(event_id, body.name, body.event_date, body.description)
+    db.audit(user["username"], "update_event", {"id": event_id, "from": ev["name"], "to": body.name})
     return _out(_event(event_id))
 
 
@@ -89,10 +131,11 @@ async def upload_samples(event_id: int,
     ev = _event(event_id)
     _can_manage(user, ev)
     payload = [(f.filename or "upload", await f.read()) for f in files]
+    payload, errors = await run_in_threadpool(services.expand_uploads, payload)
     names = [n.strip() or None for n in (recipients or "").replace("\n", ",").split(",")] if recipients else []
-    errors = services.add_samples(event_id, payload, names, user)
+    errors += await run_in_threadpool(services.add_samples, event_id, payload, names, user)
     try:
-        services.rebuild_fingerprint(event_id)
+        await run_in_threadpool(services.rebuild_fingerprint, event_id)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(422, f"Could not learn from these samples: {exc}") from exc
     db.audit(user["username"], "upload_samples", {"event": event_id, "files": len(payload), "errors": errors})

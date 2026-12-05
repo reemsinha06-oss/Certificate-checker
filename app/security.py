@@ -11,6 +11,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 
@@ -68,7 +69,9 @@ def read_token(token: str) -> dict | None:
 
 
 def public_user(u: dict) -> dict:
-    return {k: u[k] for k in ("id", "username", "role", "display_name", "club", "created_at")}
+    out = {k: u[k] for k in ("id", "username", "role", "display_name", "club", "created_at")}
+    out["demo"] = bool(u.get("demo"))
+    return out
 
 
 def current_user(request: Request, token: str | None = Depends(oauth2)) -> dict:
@@ -91,18 +94,58 @@ def require(*roles: str):
     return dep
 
 
+DEMO_CLUB_PASSWORD = "club12345"
+_GENERIC = {"bmsce", "bms", "student", "students", "chapter", "club", "clubs", "the", "of", "and", "x",
+            "society", "council", "literary", "debate", "ieee", "college", "engineering", "team", "forum"}
+
+
+def short_club_name(club: str) -> str:
+    """'BMSCE ACM Student Chapter' -> 'acm', 'INKSANITY - Literary and Debate Society' -> 'inksanity'."""
+    words = [w for w in re.findall(r"[a-z0-9]+", (club or "").lower()) if w not in _GENERIC]
+    return (words[0] if words else "club")[:20]
+
+
 def ensure_admin_and_demo_users() -> None:
+    """Create the admin, and in demo mode the demo accounts that the login page lists."""
     if not db.one("SELECT id FROM users WHERE username=?", settings.admin_username):
         db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at) VALUES (?,?,?,?,?,?)",
                settings.admin_username, hash_password(settings.admin_password), "admin", "Administrator",
                None, db.now())
     if not settings.demo_users:
+        db.run("UPDATE users SET demo=0, demo_password=NULL")
         return
-    demo = [("teacher", "teacher123", "teacher", "Class teacher", None),
-            ("hod", "hod123", "hod", "Head of Department", None),
-            ("proctor", "proctor123", "proctor", "Proctor", None),
-            ("clubhead", "club123", "club_head", "Demo club head", "BMSCE ACM Student Chapter")]
-    for username, pw, role, name, club in demo:
+    if settings.admin_password == "admin123":  # only advertise the admin while it has the documented default
+        db.run("UPDATE users SET demo=1, demo_password=? WHERE username=?", "admin123", settings.admin_username)
+    demo = [("teacher", "teacher123", "teacher", "Class teacher"),
+            ("hod", "hod123", "hod", "Head of Department"),
+            ("proctor", "proctor123", "proctor", "Proctor")]
+    for username, pw, role, name in demo:
         if not db.one("SELECT id FROM users WHERE username=?", username):
-            db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at) VALUES (?,?,?,?,?,?)",
-                   username, hash_password(pw), role, name, club, db.now())
+            db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at,demo,demo_password) "
+                   "VALUES (?,?,?,?,?,?,1,?)", username, hash_password(pw), role, name, None, db.now(), pw)
+        else:
+            db.run("UPDATE users SET demo=1, demo_password=? WHERE username=? AND demo=0", pw, username)
+    # Older versions shipped a generic 'clubhead' demo account: remove it while it still has its default password.
+    legacy = db.one("SELECT * FROM users WHERE username='clubhead' AND role='club_head'")
+    if legacy and check_password("club123", legacy["password_hash"]):
+        db.run("DELETE FROM users WHERE id=?", legacy["id"])
+    # Older seed runs named club heads 'head.<long club slug>': give them short names like 'acm.head'.
+    for u in db.all_("SELECT * FROM users WHERE role='club_head' AND username LIKE 'head.%'"):
+        if not check_password(DEMO_CLUB_PASSWORD, u["password_hash"]):
+            continue
+        new = f"{short_club_name(u['club'] or '')}.head"
+        if db.one("SELECT id FROM users WHERE username=?", new):
+            new = u["username"].rstrip(".")
+        db.run("UPDATE users SET username=?, demo=1, demo_password=? WHERE id=?", new, DEMO_CLUB_PASSWORD, u["id"])
+
+
+def demo_accounts() -> list[dict]:
+    """Accounts shown on the login page (demo mode only)."""
+    if not settings.demo_users:
+        return []
+    order = {"teacher": 0, "hod": 1, "proctor": 2, "admin": 3, "club_head": 4}
+    rows = db.all_("SELECT username, role, display_name, club, demo_password FROM users "
+                   "WHERE demo=1 AND demo_password IS NOT NULL")
+    rows.sort(key=lambda r: (order.get(r["role"], 9), (r["club"] or "").lower(), r["username"]))
+    return [{"username": r["username"], "password": r["demo_password"], "role": r["role"],
+             "display_name": r["display_name"], "club": r["club"]} for r in rows]

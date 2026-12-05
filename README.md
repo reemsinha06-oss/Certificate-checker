@@ -94,19 +94,21 @@ uvicorn app.main:app --reload
 
 ### Demo accounts
 
+The login page lists every demo account with a **use** button, so nobody has to type them.
+
 | Role | Username | Password |
 |---|---|---|
-| Admin | `admin` | `admin123` (set `ADMIN_PASSWORD`) |
 | Teacher | `teacher` | `teacher123` |
 | HOD | `hod` | `hod123` |
 | Proctor | `proctor` | `proctor123` |
-| Club head (ACM) | `clubhead` | `club123` |
+| Admin | `admin` | `admin123` (shown only while `ADMIN_PASSWORD` is the default) |
+| Club heads (after loading the demo data) | `acm.head`, `embs.head`, `leosatva.head`, `pes.head`, `oscode.head`, `gradient.head`, `inksanity.head`, `mountaineering.head` | `club12345` |
 
-Turn the demo accounts off with `DEMO_USERS=false`.
+There is one club-head account per club, named `<club>.head`. An admin can add more on the **Accounts** page and tick *List it under "Demo accounts"* to show them on the login page too. Turn all demo accounts off with `DEMO_USERS=false`.
 
 ### Load demo data
 
-`scripts/seed_demo.py` drives the API like a real client. It creates a club-head account per club, registers the events, uploads the genuine samples (which builds each fingerprint), then checks a whole class batch as the teacher:
+`scripts/seed_demo.py` drives the API like a real client. It creates a club-head account per club (`<club>.head` / `club12345`), registers the events, uploads the genuine samples (which builds each fingerprint), then checks a whole class batch as the teacher. Add `--by-certificate` to register the events the way the web page does, from the certificates alone:
 
 ```bash
 python scripts/seed_demo.py --url http://localhost:8000 --data ./demo_data
@@ -129,6 +131,13 @@ The demo data folder is not part of this repository, because it contains real st
 
 The genuine certificates we held back all passed, so there were no false alarms on them. The verdicts on the suspected fakes are the app's assessment and have **not** been confirmed with the clubs.
 
+## Using it
+
+* **Club heads** register an event by attaching a genuine certificate. Nothing to type: the app reads the event's name and date off the certificate and learns its design. More certificates of the same event (different people, Participant and Winner) make it more accurate; a certificate of an event that is already registered is simply added to it. A wrongly read name can be fixed with **Edit**.
+* **Teachers, HODs and proctors** drop in everything a class handed in: 75 or more files at once, whole folders (one per student is fine, the folder name is taken as the student's name), or a `.zip` such as Google Classroom's *Download all*. Choosing files again adds to the list.
+* A batch can be edited afterwards: **+ Add certificates** for late submissions, **✕** on a row to remove one, **Rename**, **Delete batch**. Duplicate checks re-run after every change.
+* **Privacy mode** (top bar) wipes out names on every evidence image and hides student names, for projecting.
+
 ## API in 30 seconds
 
 ```bash
@@ -136,7 +145,7 @@ TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -H 'Content-Type: applicat
   -d '{"username":"teacher","password":"teacher123"}' | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 
 curl -s -X POST localhost:8000/api/verify/batch -H "Authorization: Bearer $TOKEN" \
-  -F files=@cert1.pdf -F files=@cert2.jpg -F roster=@roster.csv      # -> {"id": 1, "status": "queued", ...}
+  -F files=@cert1.pdf -F files=@cert2.jpg -F files=@class.zip -F roster=@roster.csv   # -> {"id": 1, ...}
 
 curl -s localhost:8000/api/verify/batches/1 -H "Authorization: Bearer $TOKEN"   # progress + results
 ```

@@ -18,15 +18,9 @@
     <label>Password <input id="login-pass" type="password" autocomplete="current-password" required></label>
     <button class="primary" type="submit">Log in</button>
     <p id="login-error" class="error"></p>
-    <details class="demo-accounts">
+    <details class="demo-accounts" id="demo-accounts" open hidden>
       <summary>Demo accounts</summary>
-      <table>
-        <tr><td><b>Teacher</b></td><td><code>teacher</code> / <code>teacher123</code></td><td><button type="button" data-demo="teacher:teacher123">use</button></td></tr>
-        <tr><td><b>HOD</b></td><td><code>hod</code> / <code>hod123</code></td><td><button type="button" data-demo="hod:hod123">use</button></td></tr>
-        <tr><td><b>Proctor</b></td><td><code>proctor</code> / <code>proctor123</code></td><td><button type="button" data-demo="proctor:proctor123">use</button></td></tr>
-        <tr><td><b>Club head</b></td><td><code>clubhead</code> / <code>club123</code></td><td><button type="button" data-demo="clubhead:club123">use</button></td></tr>
-        <tr><td><b>Admin</b></td><td><code>admin</code> / <code>admin123</code></td><td><button type="button" data-demo="admin:admin123">use</button></td></tr>
-      </table>
+      <div id="demo-table" class="demo-scroll"></div>
     </details>
     <p class="links"><a href="/guide">How it works</a> · <a href="/docs">API documentation</a></p>
   </form>
@@ -57,12 +51,22 @@
         <div class="card">
           <h2>Check a class's certificates</h2>
           <p class="muted">Drop in everything the class handed in &mdash; PDFs, screenshots or photos, from any mix of events. Each one is matched to its event and checked.</p>
-          <div id="drop" class="drop" tabindex="0">
-            <div><b>Drop certificates here</b> or click to choose</div>
-            <div class="muted small" id="drop-count">PDF, JPG, PNG, WEBP</div>
-            <input id="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" hidden>
+          <label>Put them in
+            <select id="batch-target"><option value="">A new batch</option></select></label>
+          <div class="picker" id="batch-picker">
+            <div class="drop" tabindex="0">
+              <div><b>Drop certificates or whole folders here</b></div>
+              <div class="pick-buttons">
+                <button type="button" data-pick="files">Choose files</button>
+                <button type="button" data-pick="folder">Choose a folder</button>
+              </div>
+              <div class="muted small">PDF, JPG, PNG, WEBP &mdash; or a .zip (e.g. Google Classroom's &ldquo;Download all&rdquo;). 75+ files at once is fine; choosing again adds to the list.</div>
+            </div>
+            <input type="file" data-files multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.zip" hidden>
+            <input type="file" data-folder webkitdirectory multiple hidden>
+            <div class="filelist" hidden></div>
           </div>
-          <div class="row">
+          <div class="row" id="batch-label-row">
             <label class="grow">Batch name <input id="batch-label" placeholder="e.g. CSE-DS sem 1, activity points"></label>
           </div>
           <div class="row">
@@ -70,6 +74,7 @@
               <input id="roster" type="file" accept=".csv,text/csv"></label>
           </div>
           <button id="start" class="primary" disabled>Check certificates</button>
+          <p id="upload-msg" class="small muted"></p>
           <div id="progress" class="progress" hidden><div class="bar"></div><span></span></div>
         </div>
         <div class="card">
@@ -82,7 +87,12 @@
         <div class="results-head">
           <h2 id="results-title">Results</h2>
           <div class="filters" id="filters"></div>
-          <a id="csv" class="button ghost" href="#">Download report (CSV)</a>
+          <div class="batch-actions">
+            <button id="b-add" type="button">+ Add certificates</button>
+            <button id="b-rename" type="button">Rename</button>
+            <a id="csv" class="button ghost" href="#">Report (CSV)</a>
+            <button id="b-delete" type="button" class="danger">Delete batch</button>
+          </div>
         </div>
         <div id="legend" class="legend">
           <span class="chip high_risk">Likely edited or fake</span>
@@ -92,7 +102,7 @@
           <span class="muted small">A flag is evidence to review, not proof. Click a row for details.</span>
         </div>
         <table class="results">
-          <thead><tr><th>Risk</th><th>Verdict</th><th>Student</th><th>Event</th><th>Why</th></tr></thead>
+          <thead><tr><th>Risk</th><th>Verdict</th><th>Student</th><th>Event</th><th>Why</th><th></th></tr></thead>
           <tbody id="results"></tbody>
         </table>
       </div>
@@ -102,13 +112,26 @@
     <section id="view-events" class="view" hidden>
       <div class="card" id="new-event-card" data-roles="club_head,admin">
         <h2>Register an event</h2>
-        <p class="muted">Then upload 2&ndash;4 genuine certificates for it (different recipients; one of each type, e.g. Participant and Winner). The app learns the event's fingerprint from them.</p>
-        <form id="event-form" class="row wrap">
-          <label class="grow">Event name <input id="ev-name" required placeholder="e.g. Hackathon 2026"></label>
-          <label>Date <input id="ev-date" type="date"></label>
-          <label class="grow" id="ev-club-wrap" data-roles="admin">Club <input id="ev-club" placeholder="Club name"></label>
-          <button class="primary" type="submit">Register</button>
-        </form>
+        <p class="muted">Just attach a genuine certificate from the event. The app reads the event's name and date off it and learns its design &mdash; nothing to type. Two to four certificates (different people; one of each type, e.g. Participant and Winner) make it more accurate. Certificates from several events can go in together; a certificate of an event that is already registered is added to it.</p>
+        <div class="picker" id="event-picker">
+          <div class="drop" tabindex="0">
+            <div><b>Drop genuine certificates here</b></div>
+            <div class="pick-buttons">
+              <button type="button" data-pick="files">Choose files</button>
+              <button type="button" data-pick="folder">Choose a folder</button>
+            </div>
+            <div class="muted small">PDF, JPG, PNG or a .zip</div>
+          </div>
+          <input type="file" data-files multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.zip" hidden>
+          <input type="file" data-folder webkitdirectory multiple hidden>
+          <div class="filelist" hidden></div>
+        </div>
+        <div class="row wrap">
+          <label class="grow" data-roles="admin">Club (admins: which club these events belong to) <input id="ev-club" placeholder="e.g. BMSCE ACM Student Chapter"></label>
+          <button id="ev-register" class="primary" disabled>Register</button>
+        </div>
+        <p id="ev-msg" class="small muted"></p>
+        <div id="ev-report" class="report"></div>
       </div>
       <div id="events" class="events"></div>
     </section>
@@ -130,6 +153,7 @@
               </select></label>
             <label>Display name <input id="u-display"></label>
             <label>Club (club heads) <input id="u-club"></label>
+            <label class="toggle"><input type="checkbox" id="u-demo"> List it under &ldquo;Demo accounts&rdquo; on the login page (shows the password there)</label>
             <button class="primary" type="submit">Create</button>
             <p id="user-msg" class="muted"></p>
           </form>

@@ -9,7 +9,6 @@ same event look like (``learn_profile`` / ``analyse``)."""
 from __future__ import annotations
 
 import re
-from collections import Counter
 from datetime import datetime
 
 from PIL import ExifTags, Image

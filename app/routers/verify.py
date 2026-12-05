@@ -2,12 +2,12 @@ import csv
 import io
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from .. import db, services
-from ..config import settings
-from ..schemas import Batch
+from ..schemas import Batch, BatchPatch
 from ..security import VERIFIERS, require
 
 router = APIRouter(prefix="/api/verify", tags=["3. Check certificates (teachers, HODs, proctors)"])
@@ -39,26 +39,83 @@ def _batch_out(b: dict) -> dict:
             "counts": counts, "results": [_brief(r) for r in rows]}
 
 
+async def _read(files: list[UploadFile], roster: UploadFile | None):
+    payload = [(f.filename or f"file{i}", await f.read()) for i, f in enumerate(files or [])]
+    files_out, warnings = await run_in_threadpool(services.expand_uploads, payload)
+    if not files_out:
+        raise HTTPException(422, "No certificates found in the upload (PDF, JPG or PNG, or a .zip of them). "
+                            + " ".join(warnings))
+    return files_out, services.parse_roster(await roster.read() if roster else None), warnings
+
+
+FILES_HELP = ("All certificates handed in (PDF/JPG/PNG) - as many as you like in one go, "
+              "or a .zip of them (e.g. Google Classroom's 'Download all').")
+ROSTER_HELP = "Optional CSV: file, student_name, usn"
+
+
 @router.post("/batch", response_model=Batch, status_code=202, summary="Check a whole class's certificates")
-async def start_batch(files: list[UploadFile] = File(..., description="All certificates handed in (PDF/JPG/PNG)."),
-                      roster: UploadFile | None = File(None, description="Optional CSV: file, student_name, usn"),
+async def start_batch(files: list[UploadFile] = File(..., description=FILES_HELP),
+                      roster: UploadFile | None = File(None, description=ROSTER_HELP),
                       label: str | None = Form(None, examples=["CSE-DS 1st sem, activity points"]),
                       user: dict = Depends(verifier)):
-    """Upload everything a class handed in, in one go. Certificates from different
-    events can be mixed: each one is matched to its event automatically.
+    """Upload everything a class handed in, in one go (75+ files is fine, or one .zip).
+    Certificates from different events can be mixed: each one is matched to its event
+    automatically.
 
     Processing runs in the background; poll `GET /api/verify/batches/{id}` for
     progress and results (most suspicious first).
 
     **Roster (optional):** a CSV with columns `file`, `student_name`, `usn` tells the
     app who handed in which file, so it can catch certificates made out to someone
-    else. Without it the student's name is guessed from the file name."""
-    if not files:
-        raise HTTPException(422, "Upload at least one file")
-    payload = [(f.filename or f"file{i}", await f.read()) for i, f in enumerate(files)]
-    roster_map = services.parse_roster(await roster.read() if roster else None)
+    else. Without it the student's name is guessed from the file name (or from the
+    folder name, for a zip with one folder per student)."""
+    payload, roster_map, warnings = await _read(files, roster)
     bid = services.start_batch(label, payload, roster_map, user)
     db.audit(user["username"], "start_batch", {"batch": bid, "files": len(payload)})
+    return {**_batch_out(db.one("SELECT * FROM batches WHERE id=?", bid)), "warnings": warnings}
+
+
+@router.post("/batches/{batch_id}/files", response_model=Batch, status_code=202,
+             summary="Add more certificates to a batch")
+async def add_files(batch_id: int, files: list[UploadFile] = File(..., description=FILES_HELP),
+                    roster: UploadFile | None = File(None, description=ROSTER_HELP),
+                    user: dict = Depends(verifier)):
+    """Late submissions: the new files are checked in the background and the whole
+    batch is re-checked for duplicates once they are done."""
+    _batch(batch_id, user)
+    payload, roster_map, warnings = await _read(files, roster)
+    services.add_to_batch(batch_id, payload, roster_map)
+    db.audit(user["username"], "add_to_batch", {"batch": batch_id, "files": len(payload)})
+    return {**_batch_out(db.one("SELECT * FROM batches WHERE id=?", batch_id)), "warnings": warnings}
+
+
+@router.patch("/batches/{batch_id}", response_model=Batch, summary="Rename a batch")
+def rename_batch(batch_id: int, body: BatchPatch, user: dict = Depends(verifier)):
+    _batch(batch_id, user)
+    db.run("UPDATE batches SET label=? WHERE id=?", (body.label or "").strip() or None, batch_id)
+    return _batch_out(db.one("SELECT * FROM batches WHERE id=?", batch_id))
+
+
+@router.delete("/batches/{batch_id}", status_code=204, response_class=Response,
+               summary="Delete a batch and everything in it")
+def delete_batch(batch_id: int, user: dict = Depends(verifier)):
+    """Removes the batch, its results, the uploaded files and the evidence images."""
+    _batch(batch_id, user)
+    services.delete_batch(batch_id)
+    db.audit(user["username"], "delete_batch", {"batch": batch_id})
+    return Response(status_code=204)
+
+
+@router.delete("/results/{result_id}", response_model=Batch, summary="Remove one certificate from its batch")
+def delete_result(result_id: int, user: dict = Depends(verifier)):
+    """Takes the file out of the batch (e.g. uploaded by mistake) and re-checks the
+    rest for duplicates. Returns the updated batch."""
+    r = db.one("SELECT * FROM results WHERE id=?", result_id)
+    if not r:
+        raise HTTPException(404, "No such result")
+    _batch(r["batch_id"], user)
+    bid = services.delete_result(result_id)
+    db.audit(user["username"], "delete_result", {"batch": bid, "file": r["filename"]})
     return _batch_out(db.one("SELECT * FROM batches WHERE id=?", bid))
 
 
@@ -122,7 +179,7 @@ def evidence(result_id: int, private: bool = Query(False, description="Blur name
     if not r:
         raise HTTPException(404, "No such result")
     _batch(r["batch_id"], user)
-    p = settings.path("evidence", str(r["batch_id"])) / f"{r['position']:03d}{'_private' if private else ''}.png"
+    p = services.evidence_file(r["batch_id"], r["position"], private)
     if not p.exists():
         raise HTTPException(404, "No evidence image for this file")
     return FileResponse(p, media_type="image/png")

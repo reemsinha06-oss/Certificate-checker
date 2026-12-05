@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS samples (
     recipient_name TEXT, uploaded_by INTEGER, created_at TEXT);
 CREATE TABLE IF NOT EXISTS batches (
     id INTEGER PRIMARY KEY, label TEXT, created_by INTEGER, created_at TEXT, status TEXT,
-    total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, finished_at TEXT);
+    total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, finished_at TEXT, next_position INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS results (
     id INTEGER PRIMARY KEY, batch_id INTEGER, position INTEGER, filename TEXT, sha256 TEXT,
     student_name TEXT, student_usn TEXT, event_id INTEGER, event_name TEXT, verdict TEXT,
@@ -71,9 +71,21 @@ def tx():
             raise
 
 
+MIGRATIONS = [  # (table, column, definition) added to databases created by older versions
+    ("users", "demo", "INTEGER DEFAULT 0"),
+    ("users", "demo_password", "TEXT"),
+    ("batches", "next_position", "INTEGER DEFAULT 0"),
+    ("events", "detected", "TEXT"),
+]
+
+
 def init() -> None:
     with tx() as c:
         c.executescript(SCHEMA)
+        for table, column, definition in MIGRATIONS:
+            cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+            if column not in cols:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def one(sql: str, *args) -> dict | None:
