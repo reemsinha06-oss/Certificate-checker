@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CertiGuard - certificate authenticity checker</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+</head>
+<body>
+
+<!-- ======================= login ======================= -->
+<div id="login-screen" class="login-wrap">
+  <form id="login-form" class="card login-card">
+    <div class="brand big">🛡️ CertiGuard</div>
+    <p class="muted">Flags fake or edited participation certificates, so teachers and proctors only look closely at the ones that need it.</p>
+    <label>Username <input id="login-user" autocomplete="username" required></label>
+    <label>Password <input id="login-pass" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">Log in</button>
+    <p id="login-error" class="error"></p>
+    <details class="demo-accounts">
+      <summary>Demo accounts</summary>
+      <table>
+        <tr><td><b>Teacher</b></td><td><code>teacher</code> / <code>teacher123</code></td><td><button type="button" data-demo="teacher:teacher123">use</button></td></tr>
+        <tr><td><b>HOD</b></td><td><code>hod</code> / <code>hod123</code></td><td><button type="button" data-demo="hod:hod123">use</button></td></tr>
+        <tr><td><b>Proctor</b></td><td><code>proctor</code> / <code>proctor123</code></td><td><button type="button" data-demo="proctor:proctor123">use</button></td></tr>
+        <tr><td><b>Club head</b></td><td><code>clubhead</code> / <code>club123</code></td><td><button type="button" data-demo="clubhead:club123">use</button></td></tr>
+        <tr><td><b>Admin</b></td><td><code>admin</code> / <code>admin123</code></td><td><button type="button" data-demo="admin:admin123">use</button></td></tr>
+      </table>
+    </details>
+    <p class="links"><a href="/guide">How it works</a> · <a href="/docs">API documentation</a></p>
+  </form>
+</div>
+
+<!-- ======================= app ======================= -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">🛡️ CertiGuard</div>
+    <nav id="nav">
+      <button data-view="check" class="nav-btn">Check certificates</button>
+      <button data-view="events" class="nav-btn">Events</button>
+      <button data-view="users" class="nav-btn" data-roles="admin">Accounts</button>
+      <a class="nav-btn" href="/guide" target="_blank">How it works</a>
+      <a class="nav-btn" href="/docs" target="_blank">API docs</a>
+    </nav>
+    <div class="right">
+      <label class="toggle" title="Blur names on evidence and hide student names - for projecting"><input type="checkbox" id="privacy"> Privacy mode</label>
+      <span id="who" class="who"></span>
+      <button id="logout" class="ghost">Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ---------------- check ---------------- -->
+    <section id="view-check" class="view">
+      <div class="grid2">
+        <div class="card">
+          <h2>Check a class's certificates</h2>
+          <p class="muted">Drop in everything the class handed in &mdash; PDFs, screenshots or photos, from any mix of events. Each one is matched to its event and checked.</p>
+          <div id="drop" class="drop" tabindex="0">
+            <div><b>Drop certificates here</b> or click to choose</div>
+            <div class="muted small" id="drop-count">PDF, JPG, PNG, WEBP</div>
+            <input id="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" hidden>
+          </div>
+          <div class="row">
+            <label class="grow">Batch name <input id="batch-label" placeholder="e.g. CSE-DS sem 1, activity points"></label>
+          </div>
+          <div class="row">
+            <label class="grow">Class roster (optional CSV: <code>file, student_name, usn</code>)
+              <input id="roster" type="file" accept=".csv,text/csv"></label>
+          </div>
+          <button id="start" class="primary" disabled>Check certificates</button>
+          <div id="progress" class="progress" hidden><div class="bar"></div><span></span></div>
+        </div>
+        <div class="card">
+          <h2>Previous batches</h2>
+          <div id="batches" class="list"></div>
+        </div>
+      </div>
+
+      <div id="results-card" class="card" hidden>
+        <div class="results-head">
+          <h2 id="results-title">Results</h2>
+          <div class="filters" id="filters"></div>
+          <a id="csv" class="button ghost" href="#">Download report (CSV)</a>
+        </div>
+        <div id="legend" class="legend">
+          <span class="chip high_risk">Likely edited or fake</span>
+          <span class="chip review">Needs a closer look</span>
+          <span class="chip consistent">Matches genuine</span>
+          <span class="chip unregistered">Event not registered</span>
+          <span class="muted small">A flag is evidence to review, not proof. Click a row for details.</span>
+        </div>
+        <table class="results">
+          <thead><tr><th>Risk</th><th>Verdict</th><th>Student</th><th>Event</th><th>Why</th></tr></thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ---------------- events ---------------- -->
+    <section id="view-events" class="view" hidden>
+      <div class="card" id="new-event-card" data-roles="club_head,admin">
+        <h2>Register an event</h2>
+        <p class="muted">Then upload 2&ndash;4 genuine certificates for it (different recipients; one of each type, e.g. Participant and Winner). The app learns the event's fingerprint from them.</p>
+        <form id="event-form" class="row wrap">
+          <label class="grow">Event name <input id="ev-name" required placeholder="e.g. Hackathon 2026"></label>
+          <label>Date <input id="ev-date" type="date"></label>
+          <label class="grow" id="ev-club-wrap" data-roles="admin">Club <input id="ev-club" placeholder="Club name"></label>
+          <button class="primary" type="submit">Register</button>
+        </form>
+      </div>
+      <div id="events" class="events"></div>
+    </section>
+
+    <!-- ---------------- users ---------------- -->
+    <section id="view-users" class="view" hidden>
+      <div class="grid2">
+        <div class="card">
+          <h2>Create an account</h2>
+          <p class="muted">Only admins create accounts &mdash; there is no public sign-up, so nobody can register a fake club.</p>
+          <form id="user-form" class="stack">
+            <label>Username <input id="u-name" required minlength="3"></label>
+            <label>Password <input id="u-pass" required minlength="6"></label>
+            <label>Role
+              <select id="u-role">
+                <option value="teacher">Teacher</option><option value="hod">HOD</option>
+                <option value="proctor">Proctor</option><option value="club_head">Club head</option>
+                <option value="admin">Admin</option>
+              </select></label>
+            <label>Display name <input id="u-display"></label>
+            <label>Club (club heads) <input id="u-club"></label>
+            <button class="primary" type="submit">Create</button>
+            <p id="user-msg" class="muted"></p>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Accounts</h2>
+          <table class="plain"><thead><tr><th>Username</th><th>Role</th><th>Club</th><th></th></tr></thead>
+            <tbody id="users"></tbody></table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ======================= result detail ======================= -->
+<dialog id="detail">
+  <div class="detail-head">
+    <div>
+      <div id="d-title" class="d-title"></div>
+      <div id="d-sub" class="muted small"></div>
+    </div>
+    <button id="d-close" class="ghost" aria-label="Close">✕</button>
+  </div>
+  <div id="d-body"></div>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

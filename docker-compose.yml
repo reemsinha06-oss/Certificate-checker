@@ -1,0 +1,30 @@
+# docker compose up --build   ->  http://localhost:8000   (API docs: /docs, project docs: /guide)
+# Settings come from a .env file next to this one (copy .env.example); defaults below otherwise.
+services:
+  certiguard:
+    build: .
+    image: certiguard:latest
+    container_name: certiguard
+    ports:
+      - "8000:8000"
+    environment:
+      DATA_DIR: /data
+      SECRET_KEY: ${SECRET_KEY:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      DEMO_USERS: ${DEMO_USERS:-true}
+      WORKERS: ${WORKERS:-2}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+      TOKEN_HOURS: ${TOKEN_HOURS:-12}
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    volumes:
+      - certiguard-data:/data          # database, genuine samples, fingerprints, evidence images
+      - ./demo_data:/demo_data:ro      # optional: demo certificates for scripts/seed_demo.py
+    restart: unless-stopped
+
+volumes:
+  certiguard-data:
