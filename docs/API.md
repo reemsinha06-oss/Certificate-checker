@@ -1,0 +1,109 @@
+# API guide
+
+The live, interactive reference is at **`/docs`** (Swagger UI). Click **Authorize**, log in with a demo account, and every endpoint can be tried from the browser. `/redoc` gives a read-only reference, and `/openapi.json` is the machine-readable spec.
+
+All endpoints are under `/api`. Send the token as `Authorization: Bearer <token>`. Image and CSV links also accept `?token=<token>`, so they can be opened directly in a browser.
+
+## Endpoints
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| POST | `/api/auth/login` | anyone | JSON `{username, password}` → `{access_token, user}` |
+| POST | `/api/auth/token` | anyone | Same, OAuth2 form (used by the Authorize button) |
+| GET | `/api/auth/me` | logged in | Current user |
+| GET | `/api/events` | logged in | All registered events with their samples and fingerprint summary |
+| POST | `/api/events` | club head, admin | Register an event `{name, event_date, description, club*}` (*admin only) |
+| GET | `/api/events/{id}` | logged in | One event |
+| DELETE | `/api/events/{id}` | its club head, admin | Delete event and samples |
+| POST | `/api/events/{id}/samples` | its club head, admin | Upload genuine certificates (`files`, optional `recipients`) → rebuilds the fingerprint |
+| DELETE | `/api/events/{id}/samples/{sid}` | its club head, admin | Remove one sample, re-learn |
+| GET | `/api/events/{id}/fingerprint` | logged in | Everything learned (JSON) |
+| GET | `/api/events/{id}/preview.png` | logged in | Reference design with name fields shaded |
+| GET | `/api/events/{id}/qr.png` | logged in | Signed event QR code |
+| GET | `/api/events/{id}/integrity` | logged in | Re-hash samples and compare with the manifest |
+| POST | `/api/verify/batch` | teacher, HOD, proctor, admin | Upload a class's certificates (`files`, optional `roster`, `label`) → 202 + batch id |
+| GET | `/api/verify/batches` | same | Your batches (HOD/admin: all) |
+| GET | `/api/verify/batches/{id}` | same | Progress and results, most suspicious first |
+| GET | `/api/verify/batches/{id}/report.csv` | same | Spreadsheet of results |
+| GET | `/api/verify/results/{rid}` | same | Full findings for one certificate |
+| GET | `/api/verify/results/{rid}/evidence.png` | same | Evidence image (`?private=1` blurs names) |
+| GET/POST | `/api/users` | admin | List / create accounts |
+| DELETE | `/api/users/{id}` | admin | Delete account |
+| GET | `/api/users/audit` | admin | Audit log |
+| GET | `/api/health` | anyone | Liveness |
+
+## Walk-through with curl
+
+```bash
+BASE=http://localhost:8000
+login() { curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$1\",\"password\":\"$2\"}" | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])'; }
+
+# 1. Club head registers an event and uploads genuine certificates
+CLUB=$(login clubhead club123)
+curl -s -X POST $BASE/api/events -H "Authorization: Bearer $CLUB" -H 'Content-Type: application/json' \
+  -d '{"name":"ACM Orientation 2026-27","event_date":"2026-09-24"}'
+curl -s -X POST $BASE/api/events/1/samples -H "Authorization: Bearer $CLUB" \
+  -F files=@genuine_asha.pdf -F files=@genuine_rahul.pdf -F 'recipients=Asha Rao, Rahul N'
+
+# 2. Teacher checks a class
+T=$(login teacher teacher123)
+curl -s -X POST $BASE/api/verify/batch -H "Authorization: Bearer $T" \
+  -F files=@sub1.pdf -F files=@sub2.jpg -F roster=@roster.csv -F 'label=CSE-DS sem 1'
+curl -s $BASE/api/verify/batches/1 -H "Authorization: Bearer $T"
+curl -s $BASE/api/verify/results/1 -H "Authorization: Bearer $T"
+curl -s -o evidence.png "$BASE/api/verify/results/1/evidence.png?token=$T"
+```
+
+## Roster CSV
+
+Optional. It tells the app who handed in which file, which enables the strong `NAME_MISMATCH` / `USN_MISMATCH` checks. Headers are matched loosely:
+
+```csv
+file,student_name,usn
+Asha_Rao_ACM.pdf,Asha Rao,1AB23CD001
+IMG_2041.jpg,Rahul N,1AB23CD002
+```
+
+Without a roster, the student's name is guessed from the file name and mismatches are reported more softly.
+
+## A result (abridged)
+
+```json
+{
+  "filename": "Example_Certificate.pdf",
+  "event_name": "Demo Orientation 2026",
+  "match": {"confidence": 1.0, "candidates": [{"event_name": "Demo Orientation 2026", "text": 0.86, "look": 1.0, "geometry": 1.0, "score": 0.96}]},
+  "name": "Student Name", "usn": "1AB23CD118T",
+  "student_name": "Student Name", "student_source": "roster",
+  "verdict": "high_risk", "verdict_label": "Likely edited or fake", "risk": 79,
+  "summary": "Likely edited for Student Name (Demo Orientation 2026): file was made for someone else; name typed in a different font; font that genuine copies never use.",
+  "flags": [
+    {"code": "META_TITLE_OTHER_PERSON", "severity": "high", "weight": 45, "title": "File was made for someone else",
+     "detail": "The PDF's internal title is “Another Student”, but the certificate shows “Student Name”…", "category": "metadata", "boxes": []},
+    {"code": "NAME_FONT", "severity": "high", "weight": 40, "title": "Name typed in a different font",
+     "detail": "“Student Name (1AB 23CD 118 T)” is set in Tinos at 28 pt. Genuine certificates for this event use Cinzel-Regular at 29 pt.", "category": "name", "boxes": [[0.16, 0.46, 0.85, 0.52]]}
+  ],
+  "alignment": {"method": "identity", "inliers": 0, "quality": 1.0},
+  "metadata": {"format": "pdf", "creator": "Google", "title": "Another Student", "fonts": ["MUFUZY+Cinzel-Regular", "Tinos Regular"], "save_layers": 1},
+  "explanation": null,
+  "evidence_url": "/api/verify/results/42/evidence.png"
+}
+```
+
+`verdict` is one of `consistent`, `review`, `high_risk`, `unregistered` (or `error` if a file could not be read). Every flag code is explained in [DETECTION.md](DETECTION.md).
+
+## Using the engine without the API
+
+```python
+from pathlib import Path
+from app.engine.ingest import load
+from app.engine.pipeline import Engine
+
+engine = Engine(Path("fp"), secret=b"change-me")
+samples = [load(p.read_bytes(), p.name) for p in Path("genuine/acm").glob("*.pdf")]
+engine.build(1, "ACM Orientation", samples, recipients=None, info={})
+result, evidence_png, evidence_private_png = engine.verify(load(Path("x.pdf").read_bytes(), "x.pdf"),
+                                                           student_name="Asha Rao")
+print(result["verdict"], result["risk"], [f["title"] for f in result["flags"]])
+```
