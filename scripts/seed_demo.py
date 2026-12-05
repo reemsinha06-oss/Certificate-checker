@@ -9,9 +9,14 @@ Expects the demo data folder to contain:
     class_batch/...        a class's submissions (optional)
     class_batch_roster.csv file,student_name,usn (optional)
 
-It creates one club-head account per club, registers every event, uploads the
-genuine samples (which builds each fingerprint) and, unless --no-batch is given,
-runs the class batch as the demo teacher and prints the results table.
+It creates one club-head account per club (<club>.head / club12345, listed on the
+login page), registers every event, uploads the genuine samples (which builds each
+fingerprint) and, unless --no-batch is given, runs the class batch as the demo
+teacher and prints the results table.
+
+By default events get the tidy names from events.json. With --by-certificate the
+script registers them the way the web page does: it only uploads the genuine
+certificates and the app reads each event's name and date off them.
 """
 from __future__ import annotations
 
@@ -25,8 +30,14 @@ from pathlib import Path
 import httpx
 
 
-def slug(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", ".", s.lower()).strip(".")[:30]
+GENERIC = {"bmsce", "bms", "student", "students", "chapter", "club", "clubs", "the", "of", "and", "x",
+           "society", "council", "literary", "debate", "ieee", "college", "engineering", "team", "forum"}
+
+
+def short_club_name(club: str) -> str:
+    """Same rule as the server: 'BMSCE ACM Student Chapter' -> 'acm'."""
+    words = [w for w in re.findall(r"[a-z0-9]+", (club or "").lower()) if w not in GENERIC]
+    return (words[0] if words else "club")[:20]
 
 
 def login(c: httpx.Client, user: str, pw: str) -> dict:
@@ -44,6 +55,8 @@ def main() -> int:
     ap.add_argument("--teacher", default="teacher")
     ap.add_argument("--teacher-password", default="teacher123")
     ap.add_argument("--no-batch", action="store_true")
+    ap.add_argument("--by-certificate", action="store_true",
+                    help="register events from the certificates alone (names read off them)")
     a = ap.parse_args()
     data = Path(a.data)
     manifest = json.loads((data / "events.json").read_text())
@@ -52,30 +65,46 @@ def main() -> int:
 
     existing = {(e["name"], e["club"]): e for e in c.get("/api/events", headers=admin).json()}
     users = {u["username"] for u in c.get("/api/users", headers=admin).json()}
+    clubs: dict[str, list[dict]] = {}
     for ev in manifest["events"]:
-        head = "head." + slug(ev["club"])
+        clubs.setdefault(ev["club"], []).append(ev)
+    for club, evs in clubs.items():
+        head = short_club_name(club) + ".head"
         if head not in users:
             c.post("/api/users", headers=admin, json={"username": head, "password": "club12345",
-                                                      "role": "club_head", "display_name": f"{ev['club']} head",
-                                                      "club": ev["club"]}).raise_for_status()
+                                                      "role": "club_head", "display_name": f"{club} head",
+                                                      "club": club, "demo": True}).raise_for_status()
             users.add(head)
         auth = login(c, head, "club12345")
-        e = existing.get((ev["name"], ev["club"]))
-        if not e:
-            r = c.post("/api/events", headers=auth, json={"name": ev["name"], "event_date": ev.get("date")})
-            r.raise_for_status()
-            e = r.json()
-        if e["status"] != "ready":
-            files = [("files", (Path(s["file"]).name, (data / s["file"]).read_bytes())) for s in ev["samples"]]
-            names = ",".join(s.get("recipient", "") for s in ev["samples"])
+        if a.by_certificate:
+            files = [("files", (Path(s["file"]).name, (data / s["file"]).read_bytes())) for ev in evs
+                     for s in ev["samples"]]
             t = time.time()
-            r = c.post(f"/api/events/{e['id']}/samples", headers=auth, files=files, data={"recipients": names})
+            r = c.post("/api/events/from-certificates", headers=auth, files=files)
             r.raise_for_status()
-            s = r.json()["summary"]
-            print(f"  registered {ev['name']:<40} {len(files)} sample(s), fixed design "
-                  f"{s['fixed_area_percent']}%, {s['name_fields']} name field(s)  [{time.time() - t:.1f}s]")
-        else:
-            print(f"  already registered: {ev['name']}")
+            for f in r.json()["files"]:
+                print(f"  {f['action']:<8} {f['event_name'] or '-':<45} from {f['file']}")
+            for w in r.json()["warnings"]:
+                print(f"  note: {w}")
+            print(f"  ({club}: {time.time() - t:.1f}s)")
+            continue
+        for ev in evs:
+            e = existing.get((ev["name"], ev["club"]))
+            if not e:
+                r = c.post("/api/events", headers=auth, json={"name": ev["name"], "event_date": ev.get("date")})
+                r.raise_for_status()
+                e = r.json()
+            if e["status"] != "ready":
+                files = [("files", (Path(s["file"]).name, (data / s["file"]).read_bytes())) for s in ev["samples"]]
+                names = ",".join(s.get("recipient", "") for s in ev["samples"])
+                t = time.time()
+                r = c.post(f"/api/events/{e['id']}/samples", headers=auth, files=files, data={"recipients": names})
+                r.raise_for_status()
+                s = r.json()["summary"]
+                print(f"  registered {ev['name']:<40} {len(files)} sample(s), fixed design "
+                      f"{s['fixed_area_percent']}%, {s['name_fields']} name field(s)  [{time.time() - t:.1f}s]")
+            else:
+                print(f"  already registered: {ev['name']}")
 
     batch_dir = data / "class_batch"
     if a.no_batch or not batch_dir.exists():

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+import json
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -80,6 +81,16 @@ class Engine:
 
     def fingerprint(self, event_id: int) -> fingerprint.Fingerprint | None:
         return self._fps.get(event_id)
+
+    def rename(self, event_id: int, name: str) -> None:
+        with self._lock:
+            if event_id in self._names:
+                self._names[event_id] = name
+        f = self.folder(event_id) / "fingerprint.json"
+        if f.exists():
+            data = json.loads(f.read_text())
+            data.setdefault("info", {})["event"] = name
+            f.write_text(json.dumps(data))
 
     def build(self, event_id: int, name: str, docs: list[Document],
               recipients: list[str | None] | None, info: dict) -> fingerprint.Fingerprint:

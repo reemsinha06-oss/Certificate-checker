@@ -3,7 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 from .. import db
 from ..schemas import LoginIn, Token, User
-from ..security import check_password, current_user, make_token, public_user
+from ..security import check_password, current_user, demo_accounts, make_token, public_user
 
 router = APIRouter(prefix="/api/auth", tags=["1. Log in"])
 
@@ -33,3 +33,10 @@ def login(body: LoginIn):
 @router.get("/me", response_model=User, summary="Who am I?")
 def me(user: dict = Depends(current_user)):
     return public_user(user)
+
+
+@router.get("/demo-accounts", summary="Demo accounts shown on the login page")
+def list_demo_accounts():
+    """Only while `DEMO_USERS=true`: the teacher/HOD/proctor/admin demo logins and one
+    club-head login per club, with their demo passwords. Returns `[]` in production."""
+    return demo_accounts()

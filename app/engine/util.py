@@ -100,7 +100,11 @@ def name_from_filename(filename: str) -> str:
     stem = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", filename)
     stem = re.sub(r"^[0-9a-f]{8}-", "", stem)              # upload prefixes like 37f1551c-
     words = re.split(r"[\s_\-.()]+", stem)
-    keep = [w for w in words if w and w.isalpha() and w.lower() not in GENERIC_FILENAME_WORDS]
+    keep, seen = [], set()
+    for w in words:  # 'Asha Rao_Asha_Rao_cert.pdf' (folder + file name) -> 'Asha Rao'
+        if w and w.isalpha() and w.lower() not in GENERIC_FILENAME_WORDS and w.lower() not in seen:
+            keep.append(w)
+            seen.add(w.lower())
     return " ".join(keep).strip()
 
 

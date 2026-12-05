@@ -32,7 +32,7 @@ from . import metadata as md
 from .ingest import NORM_LONG, OCR_LONG, Document
 from .ocr import ocr_region
 from .util import (USN_RE, canon, find_usn, multiset_intersection, name_from_filename,
-                   name_match, name_tokens, ratio, to_jsonable, tokens)
+                   name_tokens, ratio, to_jsonable, tokens)
 from .visual import (COMPARE_W, box_mask, changed_mask, diff_map, expand_box, ink_stats,
                      regions_from_mask)
 

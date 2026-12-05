@@ -15,7 +15,7 @@ os.environ.setdefault("WORKERS", "1")
 
 
 def make_cert(name: str, date: str = "14th", title: str | None = None, design: str = "blue",
-              name_font: str = "tiro") -> bytes:
+              name_font: str = "tiro", event: str = "Demo Club Orientation") -> bytes:
     doc = pymupdf.open()
     page = doc.new_page(width=842, height=595)
     colour = (0.12, 0.2, 0.45) if design == "blue" else (0.55, 0.1, 0.1)
@@ -27,7 +27,7 @@ def make_cert(name: str, date: str = "14th", title: str | None = None, design: s
     page.insert_text((330, 240), "This is proudly presented to", fontsize=16, fontname="helv")
     page.insert_text((300, 300), name, fontsize=32, fontname=name_font, color=(0.1, 0.1, 0.3))
     page.draw_line((220, 315), (620, 315), color=colour, width=1.5)
-    page.insert_text((150, 360), f"for attending the Demo Club Orientation held on {date} October 2026",
+    page.insert_text((150, 360), f"for attending the {event} held on {date} October 2026",
                      fontsize=16, fontname="helv")
     page.insert_text((240, 390), "organised by the Demo Student Chapter of the college",
                      fontsize=14, fontname="helv")

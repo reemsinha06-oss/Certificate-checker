@@ -9,7 +9,7 @@ docker compose up -d --build
 python scripts/seed_demo.py --url http://localhost:8000 --data ./demo_data
 ```
 
-This registers 13 events from genuine certificates and runs the class batch once, so results are ready. Then log in as `teacher` / `teacher123`.
+This registers 13 events from genuine certificates and runs the class batch once, so results are ready. Then log in as `teacher` / `teacher123` (every demo account is listed on the login page with a **use** button).
 
 ## 0:00 – The problem (20 s)
 
@@ -17,6 +17,7 @@ This registers 13 events from genuine certificates and runs the class batch once
 
 ## 0:20 – Club head side (40 s)
 
+* Log in as a club head (e.g. `acm.head` / `club12345`). **Register an event**: drop in one genuine certificate. The app reads the event name and date off it ("New event *Onam Utsavam 2.0*, 13 Sep 2026") and learns the design in a few seconds. Nothing to type.
 * **Events** tab: each card shows the learned design with the name fields shaded amber.
 * Open one card's facts: *made with Google Slides*, *name font Cinzel*, *fixed design 96%*.
 * Click **Verify lock**: every genuine sample matches its SHA-256 hash, so nobody can swap the reference later.
@@ -24,14 +25,15 @@ This registers 13 events from genuine certificates and runs the class batch once
 
 ## 1:00 – Teacher side (90 s)
 
-* **Check certificates** → drop the whole class folder plus the roster → about 25 s for 24 files.
+* **Check certificates** → drop the whole class folder (or Google Classroom's zip) plus the roster → about 25 s for 24 files. 75+ files at once is fine.
 * Results are sorted by risk. Open the top ones:
   1. **AI-generated**: the image's own Content Credentials say *made with ChatGPT (gpt-image)*, and the design differs throughout (red boxes everywhere).
   2. **Made from someone else's certificate**: the PDF title still names the original recipient; the name is in a font the club never used.
   3. **Edited with code**: Producer is *pypdf*; two programs embedded fonts.
   4. **Date changed**: "14" → "16" at the exact spot every genuine copy prints the date; re-saved in iLovePDF.
 * Filter **Matches genuine**: the genuine certificates we held back all pass, including screenshots.
-* **Download report (CSV)** for the HOD.
+* A late submission? **+ Add certificates** puts it into the same batch; **✕** removes a wrong file. Duplicates are re-checked each time.
+* **Report (CSV)** for the HOD.
 
 ## 2:30 – Under the hood (30 s)
 
@@ -62,4 +64,4 @@ demo_data/
   class_batch_roster.csv      file,student_name,usn
 ```
 
-The seed script creates one club-head account per club, named `head.<club>` with password `club12345`.
+The seed script creates one club-head account per club, named `<club>.head` (e.g. `acm.head`, `oscode.head`) with password `club12345`, and lists them on the login page. Accounts made by older versions of the script (`head.bmsce.acm.student.chapter` and so on) are renamed to the short form when the server starts, as long as their password is still `club12345`.

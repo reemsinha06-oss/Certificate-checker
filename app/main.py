@@ -25,7 +25,7 @@ from .security import ensure_admin_and_demo_users
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 DESCRIPTION = """
 **CertiGuard** flags fake or edited participation certificates.

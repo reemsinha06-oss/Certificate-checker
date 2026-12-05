@@ -21,8 +21,9 @@ def create_user(body: UserIn, admin: dict = Depends(admin_only)):
         raise HTTPException(422, "Club heads need a club")
     if db.one("SELECT id FROM users WHERE username=?", body.username):
         raise HTTPException(409, "That username is taken")
-    uid = db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at) VALUES (?,?,?,?,?,?)",
-                 body.username, hash_password(body.password), body.role, body.display_name, body.club, db.now())
+    uid = db.run("INSERT INTO users(username,password_hash,role,display_name,club,created_at,demo,demo_password) "
+                 "VALUES (?,?,?,?,?,?,?,?)", body.username, hash_password(body.password), body.role,
+                 body.display_name, body.club, db.now(), int(body.demo), body.password if body.demo else None)
     db.audit(admin["username"], "create_user", {"username": body.username, "role": body.role})
     return public_user(db.one("SELECT * FROM users WHERE id=?", uid))
 

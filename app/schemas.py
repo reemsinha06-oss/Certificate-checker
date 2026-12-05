@@ -16,6 +16,7 @@ class User(BaseModel):
     display_name: str | None = None
     club: str | None = None
     created_at: str | None = None
+    demo: bool = Field(False, description="Listed under 'Demo accounts' on the login page.")
 
 
 class Token(BaseModel):
@@ -36,6 +37,8 @@ class UserIn(BaseModel):
     display_name: str | None = Field(None, examples=["ACM chairperson"])
     club: str | None = Field(None, description="Required for club heads: the club whose events they manage.",
                              examples=["BMSCE ACM Student Chapter"])
+    demo: bool = Field(False, description="List this account and its password on the login page "
+                                          "(only while DEMO_USERS=true). For hackathon demos only.")
 
 
 class EventIn(BaseModel):
@@ -65,6 +68,32 @@ class Event(BaseModel):
     manifest_sha256: str | None = Field(None, description="SHA-256 over all genuine samples (hash lock).")
     summary: dict | None = Field(None, description="What the fingerprint learned, in brief.")
     samples: list[Sample] = []
+    detected: dict | None = Field(None, description="What was read off the certificate when the event was "
+                                                    "registered from one (name, date, organiser).")
+    warnings: list[str] = []
+
+
+class EventPatch(BaseModel):
+    name: str | None = Field(None, min_length=2, examples=["KernelX - Sensors Week 2026"])
+    event_date: str | None = Field(None, examples=["2026-11-04"])
+    description: str | None = None
+
+
+class RegisteredFile(BaseModel):
+    file: str
+    event_id: int | None
+    event_name: str | None
+    action: Literal["created", "added", "already", "skipped"] = Field(
+        description="created = a new event was registered from it; added = extra sample for an existing "
+                    "event; already = that exact file is already a sample; skipped = another club's event.")
+    how: str
+    recipient: str | None = None
+    detected: dict | None = None
+
+
+class Registration(BaseModel):
+    events: list[Event]
+    files: list[RegisteredFile]
     warnings: list[str] = []
 
 
@@ -102,6 +131,11 @@ class Batch(BaseModel):
     finished_at: str | None = None
     counts: dict[str, int] = {}
     results: list[ResultBrief] = []
+    warnings: list[str] = []
+
+
+class BatchPatch(BaseModel):
+    label: str | None = Field(None, examples=["CSE-DS 1st sem, activity points"])
 
 
 class Integrity(BaseModel):

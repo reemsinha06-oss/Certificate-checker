@@ -17,7 +17,15 @@ def test_full_flow(certs):
         assert c.get("/api/health").json()["status"] == "ok"
         assert c.get("/api/events").status_code == 401
 
-        club = login(c, "clubhead", "club123")
+        admin = login(c, "admin", "admin123")
+        r = c.post("/api/users", headers=admin, json={"username": "demo.head", "password": "club12345",
+                                                     "role": "club_head", "club": "Demo Student Chapter",
+                                                     "demo": True})
+        assert r.status_code == 201, r.text
+        demo = {a["username"]: a for a in c.get("/api/auth/demo-accounts").json()}
+        assert demo["demo.head"]["password"] == "club12345" and "clubhead" not in demo
+        assert {"teacher", "hod", "proctor", "admin"} <= set(demo)
+        club = login(c, "demo.head", "club12345")
         ev = c.post("/api/events", headers=club, json={"name": "API Demo Orientation"}).json()
         r = c.post(f"/api/events/{ev['id']}/samples", headers=club,
                    files=[("files", ("Asha_Rao.pdf", certs["a"], "application/pdf")),

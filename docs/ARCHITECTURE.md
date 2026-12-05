@@ -43,15 +43,16 @@ sequenceDiagram
     participant A as API
     participant E as Engine
     participant D as Data dir
-    C->>A: POST /api/events {name, date}
-    A-->>C: event (status: draft)
-    C->>A: POST /api/events/{id}/samples (2-4 genuine files)
+    C->>A: POST /api/events/from-certificates (genuine files only)
+    A->>E: same design + name as a registered event?
+    E-->>A: no: read event name + date off the certificate
+    A->>A: create event (or add to the matching one)
     A->>D: save files as samples/{id}/{sha256}.pdf
     A->>E: build fingerprint
     E->>E: align samples, find name fields,<br/>learn wording, lettering, metadata
     E->>D: fingerprints/{id}/reference.png, variable_mask.png, fingerprint.json, preview.png
     A->>A: manifest SHA-256 over all samples
-    A-->>C: event (status: ready, summary)
+    A-->>C: events (status: ready, summary) + what happened to each file
 ```
 
 ### Teacher checks a class
@@ -62,7 +63,7 @@ sequenceDiagram
     participant A as API
     participant P as Thread pool
     participant E as Engine
-    T->>A: POST /api/verify/batch (files + roster.csv)
+    T->>A: POST /api/verify/batch (files, folders or .zip + roster.csv)
     A->>P: queue batch
     A-->>T: 202 {id, status: queued}
     loop every file (WORKERS in parallel)
