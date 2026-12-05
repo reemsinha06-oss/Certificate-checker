@@ -1,5 +1,7 @@
 # 🛡️ CertiGuard
 
+[![CI](https://github.com/reemsinha06-oss/Certificate-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/reemsinha06-oss/Certificate-checker/actions/workflows/ci.yml)
+
 **Catches fake and edited participation certificates before they turn into activity points or attendance.**
 
 Club heads upload a few genuine certificates for each event. Teachers, HODs and proctors upload everything a class handed in, in one go. CertiGuard matches every file to its event, checks it against what the genuine ones look like, and puts the suspicious ones on top, with an evidence image and a plain-English reason for each flag.
@@ -181,6 +183,18 @@ Dockerfile  docker-compose.yml  .env.example
 | `CORS_ORIGINS` | empty | Only if a separate frontend on another domain calls the API |
 
 Hosting on Render, Railway, Fly.io or a VPS: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Version control and automation
+
+* **Checks on every push.** Each push and pull request runs the test suite and builds and starts the Docker image on GitHub ([Actions tab](https://github.com/reemsinha06-oss/Certificate-checker/actions)). A green tick on a commit means it works; a red cross means something broke. Open the run to see what.
+* **Autosave.** Run `bash scripts/autosave.sh` in a spare Terminal tab. Every 5 minutes it commits whatever changed, pulls teammates' work and pushes, so nothing is lost. Stop it with Ctrl+C. Private files (`demo_data/`, `data/`, `.env`, `*.zip`) are never committed.
+* **By hand:**
+  ```bash
+  git pull                              # get teammates' latest work first
+  git add -A && git commit -m "what changed"
+  git push
+  ```
+* **First time on a laptop:** `git clone https://github.com/reemsinha06-oss/Certificate-checker.git`, then put the private `demo_data` folder inside it.
 
 ## Limitations and ethics
 

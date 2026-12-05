@@ -1,0 +1,49 @@
+# Runs automatically on every push and pull request.
+# Green tick on GitHub = tests pass and the Docker image builds and starts.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (engine + API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install Tesseract OCR
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+      - name: Install Python packages
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q
+
+  docker:
+    name: Docker image builds and starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t certiguard:ci .
+      - name: Start container and check /api/health
+        run: |
+          docker run -d --name cg -p 8000:8000 certiguard:ci
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:8000/api/health; then echo; echo "Container is healthy"; exit 0; fi
+            sleep 2
+          done
+          docker logs cg
+          exit 1
